@@ -2,23 +2,19 @@ services:
   - type: web
     name: mini-shop
     runtime: python
-    plan: 0.5c-512mb
+    plan: free
     region: frankfurt
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn --workers 1 --threads 4 --no-control-socket --bind 0.0.0.0:$PORT 'shop:create_app()'
     healthCheckPath: /healthz
     autoDeployTrigger: commit
-    disk:
-      name: shop-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.16
       - key: SHOP_ENV
         value: production
-      - key: SHOP_DATA
-        value: /var/data
+      - key: DATABASE_URL
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: ADMIN_PASSWORD

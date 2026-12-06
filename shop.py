@@ -5,7 +5,6 @@ import io
 import os
 import re
 import secrets
-import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import (
     Flask, abort, flash, g, redirect, render_template, request, session, url_for,
 )
+from database import Database
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -42,6 +42,7 @@ def create_app(config=None):
     production = os.getenv("SHOP_ENV") == "production"
     app.config.update(
         DATA_PATH=Path(os.getenv("SHOP_DATA", ROOT / "instance")),
+        DATABASE_URL=os.getenv("DATABASE_URL", ""),
         SECRET_KEY=os.getenv("SESSION_SECRET") or (None if production else secrets.token_hex(32)),
         ADMIN_PASSWORD=os.getenv("ADMIN_PASSWORD", ""),
         SESSION_COOKIE_SECURE=production,
@@ -61,9 +62,12 @@ def create_app(config=None):
     if production:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
+    database_url = app.config["DATABASE_URL"]
     data_path = Path(app.config["DATA_PATH"])
-    data_path.mkdir(parents=True, exist_ok=True)
-    database_path = data_path / "shop.sqlite3"
+    if not database_url:
+        if production and not (os.getenv("SHOP_DATA") or (config and "DATA_PATH" in config)):
+            raise RuntimeError("Set DATABASE_URL or configure SHOP_DATA on a persistent disk.")
+        data_path.mkdir(parents=True, exist_ok=True)
     admin_digest = digest(password) if password else ""
     admin_marker = hmac.new(
         app.config["SECRET_KEY"].encode("utf-8"), admin_digest.encode("ascii"), hashlib.sha256,
@@ -71,10 +75,7 @@ def create_app(config=None):
 
     def db():
         if "database" not in g:
-            connection = sqlite3.connect(database_path, timeout=10)
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA foreign_keys = ON")
-            g.database = connection
+            g.database = Database(data_path / "shop.sqlite3", database_url)
         return g.database
 
     @app.teardown_appcontext
@@ -85,21 +86,21 @@ def create_app(config=None):
 
     with app.app_context():
         connection = db()
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
-        if app.config["DEMO"] and not connection.execute("SELECT 1 FROM products LIMIT 1").fetchone():
-            with connection:
-                connection.execute(
-                    "UPDATE settings SET title = ?, headline = ?, intro = ? WHERE id = 1",
-                    ("Лавка", "Вещи для уютного дома",
-                     "Посуда, мебель и детали, которые хочется оставить рядом."),
-                )
-                connection.executemany(
-                    """INSERT INTO products (name, category, description, price, photo_url, demo)
-                       VALUES (?, ?, ?, ?, ?, 1)""",
-                    [(n, c, d, p * 100, f"/static/demo/{image}.webp")
-                     for n, c, d, p, image in DEMO_PRODUCTS],
-                )
+        connection.initialize()
+        if app.config["DEMO"]:
+            with connection.write():
+                if not connection.execute("SELECT 1 FROM products LIMIT 1").fetchone():
+                    connection.execute(
+                        "UPDATE settings SET title = ?, headline = ?, intro = ? WHERE id = 1",
+                        ("Лавка", "Вещи для уютного дома",
+                         "Посуда, мебель и детали, которые хочется оставить рядом."),
+                    )
+                    for name, category, description, price, image in DEMO_PRODUCTS:
+                        connection.execute(
+                            """INSERT INTO products (name, category, description, price, photo_url, demo)
+                               VALUES (?, ?, ?, ?, ?, 1)""",
+                            (name, category, description, price * 100, f"/static/demo/{image}.webp"),
+                        )
 
     def settings():
         if "settings" not in g:
@@ -146,7 +147,9 @@ def create_app(config=None):
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if production:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if request.endpoint != "static":
+        if request.endpoint == "media" and response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "private, no-cache"
+        elif request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -171,19 +174,22 @@ def create_app(config=None):
 
     @app.template_filter("kyiv_time")
     def kyiv_time(value):
-        instant = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        instant = datetime.fromisoformat(value) if isinstance(value, str) else value
+        if instant.tzinfo is None:
+            instant = instant.replace(tzinfo=timezone.utc)
         return instant.astimezone(ZoneInfo("Europe/Kyiv")).strftime("%d.%m.%Y, %H:%M")
 
     @app.get("/healthz")
     def health():
-        db().execute("SELECT 1 FROM settings WHERE id = 1").fetchone()
+        # Render's periodic check should not keep the database awake.
         return {"status": "ok"}
 
     @app.get("/")
     def catalog():
         category = request.args.get("category", "")
         categories = db().execute(
-            "SELECT DISTINCT category FROM products WHERE status = 'available' ORDER BY id"
+            """SELECT category FROM products WHERE status = 'available'
+               GROUP BY category ORDER BY MIN(id)"""
         ).fetchall()
         if category and category not in {row["category"] for row in categories}:
             return redirect(url_for("catalog"))
@@ -198,8 +204,10 @@ def create_app(config=None):
 
     @app.get("/media/<media_id>")
     def media(media_id):
+        cached = request.if_none_match.contains_weak(media_id)
+        column = "1" if cached else "data"
         image = db().execute(
-            """SELECT data FROM media WHERE id = ? AND (
+            f"""SELECT {column} FROM media WHERE id = ? AND (
                    ? OR EXISTS (SELECT 1 FROM settings WHERE logo_id = ? OR background_id = ?)
                    OR EXISTS (SELECT 1 FROM products WHERE photo_id = ? AND status = 'available')
                )""",
@@ -207,7 +215,11 @@ def create_app(config=None):
         ).fetchone()
         if image is None:
             abort(404)
-        return app.response_class(image["data"], mimetype="image/webp")
+        response = app.response_class(status=304) if cached else app.response_class(
+            image["data"], mimetype="image/webp",
+        )
+        response.set_etag(media_id)
+        return response
 
     def product_by_id(product_id):
         product = db().execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
@@ -238,8 +250,7 @@ def create_app(config=None):
                 if len(contact) < 4:
                     raise InputError("Укажите телефон или Telegram для связи.")
                 connection = db()
-                with connection:
-                    connection.execute("BEGIN IMMEDIATE")
+                with connection.write():
                     previous = order_by_code(token)
                     if previous is None:
                         current = product_by_id(product_id)
@@ -278,8 +289,7 @@ def create_app(config=None):
             address = request.remote_addr or "unknown"
             now = int(time.time())
             connection = db()
-            with connection:
-                connection.execute("BEGIN IMMEDIATE")
+            with connection.write():
                 connection.execute("DELETE FROM login_limits WHERE until <= ?", (now,))
                 limit = connection.execute("SELECT * FROM login_limits WHERE address = ?", (address,)).fetchone()
                 if limit and limit["attempts"] >= 8:
@@ -330,8 +340,7 @@ def create_app(config=None):
                 if sum((photo is not None, bool(new_photo_url), request.form.get("remove_photo") == "1")) > 1:
                     raise InputError("Выберите один вариант изменения фото.")
                 connection = db()
-                with connection:
-                    connection.execute("BEGIN IMMEDIATE")
+                with connection.write():
                     existing = product_by_id(product_id) if product_id else None
                     photo_id = save_image(connection, photo) if photo else None
                     photo_url = new_photo_url
@@ -364,8 +373,7 @@ def create_app(config=None):
         if target not in {"available", "hidden"}:
             abort(400)
         connection = db()
-        with connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with connection.write():
             current = product_by_id(product_id)
             if current["status"] in {"available", "hidden"}:
                 connection.execute("UPDATE products SET status = ? WHERE id = ?", (target, product_id))
@@ -385,8 +393,7 @@ def create_app(config=None):
     def change_order(order_id):
         target = request.form.get("status")
         connection = db()
-        with connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with connection.write():
             current = connection.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
             if current is None:
                 abort(404)
@@ -418,8 +425,7 @@ def create_app(config=None):
                 logo = read_image("logo", max_side=720)
                 background = read_image("background", max_side=2000)
                 connection = db()
-                with connection:
-                    connection.execute("BEGIN IMMEDIATE")
+                with connection.write():
                     old = settings()
                     images = []
                     for name, image in (("logo", logo), ("background", background)):

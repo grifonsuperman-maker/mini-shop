@@ -13,10 +13,10 @@ CREATE TABLE IF NOT EXISTS settings (
     logo_id TEXT REFERENCES media(id),
     background_id TEXT REFERENCES media(id)
 );
-INSERT OR IGNORE INTO settings (id) VALUES (1);
+INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY,
+    id INTEGER /* identity */ PRIMARY KEY,
     name TEXT NOT NULL,
     category TEXT NOT NULL,
     description TEXT NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 CREATE TABLE IF NOT EXISTS orders (
-    id INTEGER PRIMARY KEY,
+    id INTEGER /* identity */ PRIMARY KEY,
     product_id INTEGER NOT NULL REFERENCES products(id),
     product_name TEXT NOT NULL,
     price INTEGER NOT NULL,
@@ -49,5 +49,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS orders_open_product
 CREATE TABLE IF NOT EXISTS login_limits (
     address TEXT PRIMARY KEY,
     attempts INTEGER NOT NULL,
-    until INTEGER NOT NULL
+    until BIGINT NOT NULL
 );
