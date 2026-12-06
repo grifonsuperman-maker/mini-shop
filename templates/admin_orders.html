@@ -1,0 +1,40 @@
+{% extends "admin_base.html" %}
+{% from "_forms.html" import status_action with context %}
+{% block admin_content %}
+<div class="admin-heading">
+  <div><h1>Заказы</h1><p class="muted">Заявки покупателей и их статусы.</p></div>
+</div>
+{% if orders %}
+<div class="admin-list">
+  {% for order in orders %}
+  <article class="panel order-row">
+    <div class="order-top">
+      <div>
+        <p class="category">№{{ order.id }} · {{ order.created_at | kyiv_time }}</p>
+        <h2>{{ order.product_name }}</h2>
+      </div>
+      <span class="status {{ order.status }}">{{ order_states[order.status] }}</span>
+    </div>
+    <dl class="order-info">
+      <div><dt>Покупатель</dt><dd>{{ order.customer }}</dd></div>
+      <div><dt>Контакт</dt><dd>{{ order.contact }}</dd></div>
+      <div><dt>Сумма</dt><dd>{{ order.price | money }}</dd></div>
+      {% if order.note %}<div class="order-note"><dt>Комментарий</dt><dd class="prelines">{{ order.note }}</dd></div>{% endif %}
+    </dl>
+    {% if order.status in ('new', 'confirmed') %}
+      <div class="row-actions">
+        {% if order.status == 'new' %}
+          {{ status_action('change_order', 'order_id', order.id, 'confirmed', 'Подтвердить', 'primary') }}
+        {% else %}
+          {{ status_action('change_order', 'order_id', order.id, 'complete', 'Завершить', 'primary') }}
+        {% endif %}
+        {{ status_action('change_order', 'order_id', order.id, 'cancelled', 'Отменить и вернуть на витрину') }}
+      </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+  <div class="empty panel"><h2>Заявок пока нет</h2><p>Здесь появятся заказы с витрины.</p></div>
+{% endif %}
+{% endblock %}

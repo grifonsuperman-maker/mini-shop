@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_forms.html" import product_image with context %}
+{% block content %}
+<section class="wrap landing" aria-labelledby="headline">
+  <div class="hero{% if shop.background_id or demo %} has-image{% endif %}">
+    {% if shop.background_id %}
+      <img class="hero-photo" src="{{ url_for('media', media_id=shop.background_id) }}" alt="" fetchpriority="high">
+    {% elif demo %}
+      <img class="hero-photo" src="{{ url_for('static', filename='demo/hero.webp') }}" alt="" fetchpriority="high">
+    {% endif %}
+    <div class="hero-copy">
+      <h1 id="headline">{{ shop.headline }}</h1>
+      {% if shop.intro %}<p>{{ shop.intro }}</p>{% endif %}
+      <a class="button primary" href="#catalog">Смотреть каталог <span aria-hidden="true">↓</span></a>
+    </div>
+  </div>
+</section>
+<section id="catalog" class="wrap catalog" aria-labelledby="catalog-title">
+  <div class="catalog-head">
+    <h2 id="catalog-title">Каталог</h2>
+    {% if categories %}
+      <nav class="filters" aria-label="Категории товаров">
+        <a class="pill{{ ' active' if not category }}" {% if not category %}aria-current="true"{% endif %} href="{{ url_for('catalog') }}#catalog">Все товары</a>
+        {% for item in categories %}
+          <a class="pill{{ ' active' if category == item.category }}" {% if category == item.category %}aria-current="true"{% endif %} href="{{ url_for('catalog', category=item.category) }}#catalog">{{ item.category }}</a>
+        {% endfor %}
+      </nav>
+    {% endif %}
+  </div>
+  {% if products %}
+    <div class="product-grid">
+      {% for product in products %}
+      <article class="product-card">
+        <a class="product-photo" href="{{ url_for('order', product_id=product.id) }}" aria-label="{{ product.name }}">
+          {{ product_image(product) }}
+        </a>
+        <div class="product-copy">
+          <p class="category">{{ product.category }}</p>
+          <h3><a href="{{ url_for('order', product_id=product.id) }}">{{ product.name }}</a></h3>
+          <div class="product-buy">
+            <strong>{{ product.price | money }}</strong>
+            <a class="button outline compact" href="{{ url_for('order', product_id=product.id) }}" aria-label="Заказать: {{ product.name }}">Заказать</a>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty">
+      <h3>Каталог пока пуст</h3>
+      <p>Загляните позже, когда появятся товары.</p>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

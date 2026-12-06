@@ -1,0 +1,53 @@
+CREATE TABLE IF NOT EXISTS media (
+    id TEXT PRIMARY KEY,
+    data BLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    title TEXT NOT NULL DEFAULT 'Мини-магазин',
+    headline TEXT NOT NULL DEFAULT 'Найдите своё.',
+    intro TEXT NOT NULL DEFAULT 'Выберите товар и оставьте заявку. Мы свяжемся с вами, чтобы уточнить оплату и доставку.',
+    contact_label TEXT NOT NULL DEFAULT '',
+    contact_url TEXT NOT NULL DEFAULT '',
+    logo_id TEXT REFERENCES media(id),
+    background_id TEXT REFERENCES media(id)
+);
+INSERT OR IGNORE INTO settings (id) VALUES (1);
+
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    description TEXT NOT NULL,
+    price INTEGER NOT NULL CHECK (price > 0),
+    link TEXT NOT NULL DEFAULT '',
+    photo_id TEXT REFERENCES media(id),
+    photo_url TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'available'
+        CHECK (status IN ('available', 'hidden', 'reserved', 'sold')),
+    demo INTEGER NOT NULL DEFAULT 0 CHECK (demo IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    product_name TEXT NOT NULL,
+    price INTEGER NOT NULL,
+    customer TEXT NOT NULL,
+    contact TEXT NOT NULL,
+    note TEXT NOT NULL,
+    code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'new'
+        CHECK (status IN ('new', 'confirmed', 'complete', 'cancelled')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS orders_open_product
+    ON orders(product_id) WHERE status IN ('new', 'confirmed');
+
+CREATE TABLE IF NOT EXISTS login_limits (
+    address TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL,
+    until INTEGER NOT NULL
+);

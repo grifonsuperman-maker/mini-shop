@@ -1,0 +1,26 @@
+{% macro csrf() -%}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}">
+{%- endmacro %}
+
+{% macro messages() -%}
+  {% for kind, message in get_flashed_messages(with_categories=true) %}
+    <p class="notice {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">{{ message }}</p>
+  {% endfor %}
+{%- endmacro %}
+
+{% macro product_image(product, lazy=true) -%}
+  {% set src = photo_for(product) %}
+  {% if src %}
+    <img src="{{ src }}" alt="{{ product.name }}"{% if lazy %} loading="lazy"{% endif %}>
+  {% else %}
+    <div class="photo-placeholder"><span aria-hidden="true" class="brand-mark"></span><span>Фото скоро появится</span></div>
+  {% endif %}
+{%- endmacro %}
+
+{% macro status_action(endpoint, id_name, id_value, status, label, style='secondary') -%}
+  <form method="post" action="{{ url_for(endpoint, **{id_name: id_value}) }}">
+    {{ csrf() }}
+    <input type="hidden" name="status" value="{{ status }}">
+    <button class="button {{ style }} compact" type="submit">{{ label }}</button>
+  </form>
+{%- endmacro %}

@@ -1,0 +1,541 @@
+import functools
+import hashlib
+import hmac
+import io
+import os
+import re
+import secrets
+import sqlite3
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from flask import (
+    Flask, abort, flash, g, redirect, render_template, request, session, url_for,
+)
+from PIL import Image, ImageOps, UnidentifiedImageError
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+ROOT = Path(__file__).resolve().parent
+PRODUCT_STATES = {
+    "available": "На витрине", "hidden": "Скрыт", "reserved": "Забронирован", "sold": "Продан",
+}
+ORDER_STATES = {
+    "new": "Новый", "confirmed": "Подтверждён", "complete": "Выполнен", "cancelled": "Отменён",
+}
+ORDER_TRANSITIONS = {
+    "new": {"confirmed", "cancelled"},
+    "confirmed": {"complete", "cancelled"},
+}
+DEMO_PRODUCTS = [
+    ("Керамическая кружка", "Посуда", "Керамическая кружка для утреннего кофе и чая.", 480, "mug"),
+    ("Ароматическая свеча", "Декор", "Свеча в лаконичной стеклянной банке.", 590, "candle"),
+    ("Напольный светильник", "Освещение", "Светильник с направленным светом для чтения.", 1490, "lamp"),
+    ("Кресло для отдыха", "Мебель", "Лёгкое кресло с деревянными подлокотниками.", 2890, "chair"),
+]
+
+
+def create_app(config=None):
+    app = Flask(__name__)
+    production = os.getenv("SHOP_ENV") == "production"
+    app.config.update(
+        DATA_PATH=Path(os.getenv("SHOP_DATA", ROOT / "instance")),
+        SECRET_KEY=os.getenv("SESSION_SECRET") or (None if production else secrets.token_hex(32)),
+        ADMIN_PASSWORD=os.getenv("ADMIN_PASSWORD", ""),
+        SESSION_COOKIE_SECURE=production,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_NAME="shop_session",
+        MAX_CONTENT_LENGTH=17 * 1024 * 1024,
+        MAX_FORM_MEMORY_SIZE=128 * 1024,
+        MAX_FORM_PARTS=20,
+        DEMO=os.getenv("SHOP_DEMO") == "1",
+    )
+    if config:
+        app.config.update(config)
+    password = app.config["ADMIN_PASSWORD"]
+    if not app.config["SECRET_KEY"] or (production and len(password) < 12):
+        raise RuntimeError("Set SESSION_SECRET and an ADMIN_PASSWORD of at least 12 characters.")
+    if production:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
+    data_path = Path(app.config["DATA_PATH"])
+    data_path.mkdir(parents=True, exist_ok=True)
+    database_path = data_path / "shop.sqlite3"
+    admin_digest = digest(password) if password else ""
+    admin_marker = hmac.new(
+        app.config["SECRET_KEY"].encode("utf-8"), admin_digest.encode("ascii"), hashlib.sha256,
+    ).hexdigest()
+
+    def db():
+        if "database" not in g:
+            connection = sqlite3.connect(database_path, timeout=10)
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            g.database = connection
+        return g.database
+
+    @app.teardown_appcontext
+    def close_db(_error):
+        connection = g.pop("database", None)
+        if connection is not None:
+            connection.close()
+
+    with app.app_context():
+        connection = db()
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
+        if app.config["DEMO"] and not connection.execute("SELECT 1 FROM products LIMIT 1").fetchone():
+            with connection:
+                connection.execute(
+                    "UPDATE settings SET title = ?, headline = ?, intro = ? WHERE id = 1",
+                    ("Лавка", "Вещи для уютного дома",
+                     "Посуда, мебель и детали, которые хочется оставить рядом."),
+                )
+                connection.executemany(
+                    """INSERT INTO products (name, category, description, price, photo_url, demo)
+                       VALUES (?, ?, ?, ?, ?, 1)""",
+                    [(n, c, d, p * 100, f"/static/demo/{image}.webp")
+                     for n, c, d, p, image in DEMO_PRODUCTS],
+                )
+
+    def settings():
+        if "settings" not in g:
+            g.settings = db().execute("SELECT * FROM settings WHERE id = 1").fetchone()
+        return g.settings
+
+    def admin_active():
+        return bool(
+            admin_digest
+            and session.get("admin_until", 0) > time.time()
+            and secrets.compare_digest(session.get("admin", ""), admin_marker)
+        )
+
+    def admin_only(view):
+        @functools.wraps(view)
+        def guarded(*args, **kwargs):
+            if not admin_active():
+                return redirect(url_for("login"), code=303)
+            return view(*args, **kwargs)
+        return guarded
+
+    def csrf_token():
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(24)
+        return session["csrf"]
+
+    @app.before_request
+    def check_csrf():
+        if request.method == "POST":
+            expected = session.get("csrf")
+            if not expected or not secrets.compare_digest(
+                digest(expected), digest(request.form.get("csrf", ""))
+            ):
+                abort(400)
+
+    @app.after_request
+    def headers(response):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' https:; style-src 'self'; "
+            "script-src 'self'; object-src 'none'; base-uri 'none'; "
+            "frame-ancestors 'none'; form-action 'self'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if production:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if request.endpoint != "static":
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def photo_for(product):
+        if product["photo_id"]:
+            return url_for("media", media_id=product["photo_id"])
+        return product["photo_url"]
+
+    @app.context_processor
+    def context():
+        return {
+            "shop": settings(), "csrf_token": csrf_token, "photo_for": photo_for,
+            "is_admin": admin_active(), "product_states": PRODUCT_STATES,
+            "order_states": ORDER_STATES, "demo": app.config["DEMO"],
+        }
+
+    @app.template_filter("money")
+    def money(value):
+        hryvnias, cents = divmod(value, 100)
+        amount = f"{hryvnias:,}".replace(",", "\u202f")
+        return f"{amount},{cents:02d} ₴" if cents else f"{amount} ₴"
+
+    @app.template_filter("kyiv_time")
+    def kyiv_time(value):
+        instant = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        return instant.astimezone(ZoneInfo("Europe/Kyiv")).strftime("%d.%m.%Y, %H:%M")
+
+    @app.get("/healthz")
+    def health():
+        db().execute("SELECT 1 FROM settings WHERE id = 1").fetchone()
+        return {"status": "ok"}
+
+    @app.get("/")
+    def catalog():
+        category = request.args.get("category", "")
+        categories = db().execute(
+            "SELECT DISTINCT category FROM products WHERE status = 'available' ORDER BY id"
+        ).fetchall()
+        if category and category not in {row["category"] for row in categories}:
+            return redirect(url_for("catalog"))
+        query = "SELECT * FROM products WHERE status = 'available'"
+        if category:
+            products = db().execute(query + " AND category = ? ORDER BY id DESC", (category,)).fetchall()
+        else:
+            products = db().execute(query + " ORDER BY id DESC").fetchall()
+        if app.config["DEMO"]:
+            products.sort(key=lambda item: (item["demo"], item["id"] if item["demo"] else -item["id"]))
+        return render_template("catalog.html", products=products, categories=categories, category=category)
+
+    @app.get("/media/<media_id>")
+    def media(media_id):
+        image = db().execute(
+            """SELECT data FROM media WHERE id = ? AND (
+                   ? OR EXISTS (SELECT 1 FROM settings WHERE logo_id = ? OR background_id = ?)
+                   OR EXISTS (SELECT 1 FROM products WHERE photo_id = ? AND status = 'available')
+               )""",
+            (media_id, admin_active(), media_id, media_id, media_id),
+        ).fetchone()
+        if image is None:
+            abort(404)
+        return app.response_class(image["data"], mimetype="image/webp")
+
+    def product_by_id(product_id):
+        product = db().execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        if product is None:
+            abort(404)
+        return product
+
+    def order_by_code(code):
+        return db().execute("SELECT * FROM orders WHERE code = ?", (code,)).fetchone()
+
+    @app.route("/order/<int:product_id>", methods=["GET", "POST"])
+    def order(product_id):
+        token = request.form.get("order_token", "") if request.method == "POST" else secrets.token_urlsafe(18)
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{24}", token):
+            abort(400)
+        previous = order_by_code(token) if request.method == "POST" else None
+        if previous and previous["product_id"] == product_id:
+            session["receipt"] = token
+            return redirect(url_for("receipt"), code=303)
+        product = product_by_id(product_id)
+        if product["status"] != "available":
+            return render_template("unavailable.html"), 409
+        if request.method == "POST":
+            try:
+                customer = field("customer", 80, required=True)
+                contact = field("contact", 100, required=True)
+                note = field("note", 500)
+                if len(contact) < 4:
+                    raise InputError("Укажите телефон или Telegram для связи.")
+                connection = db()
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    previous = order_by_code(token)
+                    if previous is None:
+                        current = product_by_id(product_id)
+                        if current["status"] != "available":
+                            return render_template("unavailable.html"), 409
+                        if current["price"] != product["price"] or str(current["price"]) != request.form.get("displayed_price"):
+                            flash("Цена изменилась. Проверьте сумму перед отправкой заявки.", "error")
+                            return render_template("checkout.html", product=current, order_token=token), 409
+                        connection.execute("UPDATE products SET status = 'reserved' WHERE id = ?", (product_id,))
+                        connection.execute(
+                            """INSERT INTO orders (product_id, product_name, price, customer, contact, note, code)
+                               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                            (product_id, current["name"], current["price"], customer, contact, note, token),
+                        )
+                    elif previous["product_id"] != product_id:
+                        abort(409)
+                session["receipt"] = token
+                return redirect(url_for("receipt"), code=303)
+            except InputError as error:
+                flash(str(error), "error")
+                return render_template("checkout.html", product=product, order_token=token), 400
+        return render_template("checkout.html", product=product, order_token=token)
+
+    @app.get("/order/received")
+    def receipt():
+        order = order_by_code(session.get("receipt", ""))
+        if order is None:
+            return redirect(url_for("catalog"))
+        return render_template("receipt.html", order=order)
+
+    @app.route("/admin/login", methods=["GET", "POST"])
+    def login():
+        if admin_active():
+            return redirect(url_for("admin"))
+        if request.method == "POST":
+            address = request.remote_addr or "unknown"
+            now = int(time.time())
+            connection = db()
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute("DELETE FROM login_limits WHERE until <= ?", (now,))
+                limit = connection.execute("SELECT * FROM login_limits WHERE address = ?", (address,)).fetchone()
+                if limit and limit["attempts"] >= 8:
+                    flash("Слишком много попыток. Попробуйте через 15 минут.", "error")
+                    return render_template("login.html", login_enabled=bool(admin_digest)), 429
+                if admin_digest and secrets.compare_digest(digest(request.form.get("password", "")), admin_digest):
+                    connection.execute("DELETE FROM login_limits WHERE address = ?", (address,))
+                    session.clear()
+                    session["admin"] = admin_marker
+                    session["admin_until"] = now + 8 * 60 * 60
+                    return redirect(url_for("admin"), code=303)
+                connection.execute(
+                    """INSERT INTO login_limits (address, attempts, until) VALUES (?, 1, ?)
+                       ON CONFLICT(address) DO UPDATE SET attempts = attempts + 1""",
+                    (address, now + 900),
+                )
+            flash("Не удалось войти. Проверьте пароль.", "error")
+            return render_template("login.html", login_enabled=bool(admin_digest)), 401
+        return render_template("login.html", login_enabled=bool(admin_digest))
+
+    @app.post("/admin/logout")
+    @admin_only
+    def logout():
+        session.clear()
+        return redirect(url_for("login"), code=303)
+
+    @app.get("/admin")
+    @admin_only
+    def admin():
+        products = db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
+        return render_template("admin_products.html", products=products)
+
+    @app.route("/admin/products/<int:product_id>", methods=["GET", "POST"])
+    @app.route("/admin/products/new", methods=["GET", "POST"])
+    @admin_only
+    def edit_product(product_id=None):
+        product = product_by_id(product_id) if product_id else None
+        if request.method == "POST":
+            try:
+                name = field("name", 100, required=True)
+                category = field("category", 45, required=True)
+                description = field("description", 800)
+                price = parse_price(request.form.get("price", ""))
+                link = https_url("link")
+                new_photo_url = https_url("photo_url")
+                photo = read_image("photo")
+                replace_photo = photo is not None or bool(new_photo_url) or request.form.get("remove_photo") == "1"
+                if sum((photo is not None, bool(new_photo_url), request.form.get("remove_photo") == "1")) > 1:
+                    raise InputError("Выберите один вариант изменения фото.")
+                connection = db()
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    existing = product_by_id(product_id) if product_id else None
+                    photo_id = save_image(connection, photo) if photo else None
+                    photo_url = new_photo_url
+                    if existing and not replace_photo:
+                        photo_id, photo_url = existing["photo_id"], existing["photo_url"]
+                    values = (name, category, description, price, link, photo_id, photo_url)
+                    if existing:
+                        connection.execute(
+                            """UPDATE products SET name = ?, category = ?, description = ?, price = ?,
+                               link = ?, photo_id = ?, photo_url = ? WHERE id = ?""", (*values, product_id),
+                        )
+                        if existing["photo_id"] != photo_id:
+                            remove_unused_media(connection, existing["photo_id"])
+                    else:
+                        connection.execute(
+                            """INSERT INTO products (name, category, description, price, link, photo_id, photo_url)
+                               VALUES (?, ?, ?, ?, ?, ?, ?)""", values,
+                        )
+                flash("Товар сохранён.", "success")
+                return redirect(url_for("admin"), code=303)
+            except InputError as error:
+                flash(str(error), "error")
+                return render_template("product_form.html", product=product), 400
+        return render_template("product_form.html", product=product)
+
+    @app.post("/admin/products/<int:product_id>/visibility")
+    @admin_only
+    def visibility(product_id):
+        target = request.form.get("status")
+        if target not in {"available", "hidden"}:
+            abort(400)
+        connection = db()
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = product_by_id(product_id)
+            if current["status"] in {"available", "hidden"}:
+                connection.execute("UPDATE products SET status = ? WHERE id = ?", (target, product_id))
+                flash("Витрина обновлена.", "success")
+            else:
+                flash("Товар уже связан с заказом. Его статус меняется в разделе «Заказы».", "error")
+        return redirect(url_for("admin"), code=303)
+
+    @app.get("/admin/orders")
+    @admin_only
+    def admin_orders():
+        orders = db().execute("SELECT * FROM orders ORDER BY id DESC").fetchall()
+        return render_template("admin_orders.html", orders=orders)
+
+    @app.post("/admin/orders/<int:order_id>/status")
+    @admin_only
+    def change_order(order_id):
+        target = request.form.get("status")
+        connection = db()
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = connection.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+            if current is None:
+                abort(404)
+            if target in ORDER_TRANSITIONS.get(current["status"], set()):
+                connection.execute("UPDATE orders SET status = ? WHERE id = ?", (target, order_id))
+                product_status = {"cancelled": "available", "complete": "sold"}.get(target)
+                if product_status:
+                    connection.execute(
+                        "UPDATE products SET status = ? WHERE id = ? AND status = 'reserved'",
+                        (product_status, current["product_id"]),
+                    )
+                flash("Статус заказа обновлён.", "success")
+            else:
+                flash("Этот заказ уже обработан. Проверьте текущий статус.", "error")
+        return redirect(url_for("admin_orders"), code=303)
+
+    @app.route("/admin/appearance", methods=["GET", "POST"])
+    @admin_only
+    def appearance():
+        if request.method == "POST":
+            try:
+                title = field("title", 40, required=True)
+                headline = field("headline", 90, required=True)
+                intro = field("intro", 240)
+                contact_label = field("contact_label", 28)
+                contact_url = https_url("contact_url")
+                if bool(contact_label) != bool(contact_url):
+                    raise InputError("Заполните и название, и адрес контактной ссылки.")
+                logo = read_image("logo", max_side=720)
+                background = read_image("background", max_side=2000)
+                connection = db()
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    old = settings()
+                    images = []
+                    for name, image in (("logo", logo), ("background", background)):
+                        remove = request.form.get(f"remove_{name}") == "1"
+                        if image and remove:
+                            raise InputError("Выберите загрузку или удаление для каждого изображения.")
+                        previous = old[f"{name}_id"]
+                        images.append(save_image(connection, image) if image else None if remove else previous)
+                    connection.execute(
+                        """UPDATE settings SET title = ?, headline = ?, intro = ?, contact_label = ?,
+                           contact_url = ?, logo_id = ?, background_id = ? WHERE id = 1""",
+                        (title, headline, intro, contact_label, contact_url, *images),
+                    )
+                    for name, current in zip(("logo", "background"), images):
+                        previous = old[f"{name}_id"]
+                        if previous != current:
+                            remove_unused_media(connection, previous)
+                flash("Оформление сохранено.", "success")
+                return redirect(url_for("appearance"), code=303)
+            except InputError as error:
+                flash(str(error), "error")
+                return render_template("appearance.html"), 400
+        return render_template("appearance.html")
+
+    @app.errorhandler(400)
+    @app.errorhandler(404)
+    @app.errorhandler(409)
+    @app.errorhandler(413)
+    def error_page(error):
+        messages = {
+            400: "Обновите страницу и попробуйте ещё раз.",
+            404: "Страница не найдена.",
+            409: "Не удалось обновить данные. Откройте страницу заново.",
+            413: "Файл слишком большой. Загрузите изображение до 8 МБ.",
+        }
+        return render_template("error.html", message=messages[error.code]), error.code
+
+    return app
+
+
+class InputError(ValueError):
+    pass
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def field(name, max_length, required=False):
+    value = request.form.get(name, "").strip()
+    if len(value) > max_length or (required and not value):
+        raise InputError("Проверьте обязательные поля и длину введённого текста.")
+    return value
+
+
+def https_url(name):
+    value = field(name, 2048)
+    if not value:
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme == "https" and parsed.netloc and parsed.hostname
+            and parsed.username is None and parsed.password is None
+            and not re.search(r"[\s\\\x00-\x1f\x7f]", value)
+        ):
+            return value
+    except ValueError:
+        pass
+    raise InputError("Ссылка должна начинаться с https:// и содержать адрес сайта.")
+
+
+def parse_price(value):
+    normalized = value.strip().replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,7}(\.[0-9]{1,2})?", normalized):
+        raise InputError("Введите цену в гривнах, например 480 или 480,50.")
+    whole, _, fraction = normalized.partition(".")
+    cents = int(whole) * 100 + int(fraction.ljust(2, "0"))
+    if cents <= 0:
+        raise InputError("Цена должна быть больше нуля.")
+    return cents
+
+
+def read_image(name, max_side=1440):
+    upload = request.files.get(name)
+    if not upload or not upload.filename:
+        return None
+    data = upload.stream.read(8 * 1024 * 1024 + 1)
+    if len(data) > 8 * 1024 * 1024:
+        raise InputError("Изображение должно весить до 8 МБ.")
+    try:
+        with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as original:
+            if original.width * original.height > 24_000_000:
+                raise InputError("Уменьшите разрешение изображения до 24 мегапикселей.")
+            image = ImageOps.exif_transpose(original)
+            image.thumbnail((max_side, max_side))
+            output = io.BytesIO()
+            image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB").save(
+                output, "WEBP", quality=84, method=4,
+            )
+            return output.getvalue()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+        raise InputError("Загрузите корректное изображение JPG, PNG или WebP.") from error
+
+
+def save_image(connection, image):
+    media_id = secrets.token_hex(16)
+    connection.execute("INSERT INTO media (id, data) VALUES (?, ?)", (media_id, image))
+    return media_id
+
+
+def remove_unused_media(connection, media_id):
+    if media_id:
+        connection.execute(
+            """DELETE FROM media WHERE id = ?
+               AND NOT EXISTS (SELECT 1 FROM products WHERE photo_id = ?)
+               AND NOT EXISTS (SELECT 1 FROM settings WHERE logo_id = ? OR background_id = ?)""",
+            (media_id, media_id, media_id, media_id),
+        )

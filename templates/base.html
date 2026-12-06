@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f5">
+  <title>{% block title %}{{ shop.title }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  {% block header %}
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="{{ url_for('catalog') }}">
+        {% if shop.logo_id %}
+          <img class="brand-image" src="{{ url_for('media', media_id=shop.logo_id) }}" alt="">
+        {% else %}
+          <span class="brand-mark" aria-hidden="true"></span>
+        {% endif %}
+        {{ shop.title }}
+      </a>
+      <nav aria-label="Магазин">
+        <a href="{{ url_for('catalog') }}#catalog">Каталог</a>
+        {% if shop.contact_url %}<a href="{{ shop.contact_url }}">{{ shop.contact_label }}</a>{% endif %}
+      </nav>
+    </div>
+  </header>
+  {% endblock %}
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  {% block footer %}
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="footer-brand" href="{{ url_for('catalog') }}">{{ shop.title }}</a>
+      {% if demo %}<span>Демонстрационная витрина</span>{% endif %}
+      <a href="{{ url_for('admin') }}">Администратор</a>
+    </div>
+  </footer>
+  {% endblock %}
+</body>
+</html>

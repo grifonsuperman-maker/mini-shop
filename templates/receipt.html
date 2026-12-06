@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Заявка принята · {{ shop.title }}{% endblock %}
+{% block content %}
+<section class="wrap center-page">
+  <div class="panel center-panel">
+    <span class="result-mark" aria-hidden="true">✓</span>
+    <h1>Заявка принята</h1>
+    <p>Заказ №{{ order.id }} · {{ order.product_name }} · {{ order.price | money }}</p>
+    <p class="muted">Мы свяжемся с вами по указанному контакту.</p>
+    <a class="button primary" href="{{ url_for('catalog') }}#catalog">Вернуться в каталог</a>
+  </div>
+</section>
+{% endblock %}
