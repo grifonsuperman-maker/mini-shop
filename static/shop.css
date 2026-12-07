@@ -416,12 +416,28 @@ input::file-selector-button { border: 0; background: var(--wash); padding: 6px 9
   .cart-item .row-actions { grid-column: 1 / -1; }
 }
 @media (max-width: 600px) {
-  .entry-screen-satin .entry-actions { grid-template-columns: minmax(0, 1fr); width: min(100%, 340px); gap: 12px; }
+  .entry-screen-satin { background-position: center bottom; }
+  .entry-screen-satin .entry-background {
+    inset-block-start: 28.5%;
+    transform: translate(-50%, -48.5%);
+    mask-image: linear-gradient(transparent, #000 15% 75%, transparent);
+  }
+  .entry-screen-satin .entry-actions {
+    position: absolute;
+    inset-block: 47% 13%;
+    inset-inline: 0;
+    margin-inline: auto;
+    width: min(84%, 420px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: min(7vh, 58px);
+    gap: min(7svh, 58px);
+  }
 }
 @media (min-width: 761px) {
   .entry-screen-satin .entry-background { mask-image: linear-gradient(90deg, transparent, #000 7% 93%, transparent); }
 }
-@media (max-width: 760px) and (max-aspect-ratio: 9/16) {
+@media (min-width: 601px) and (max-width: 760px) and (max-aspect-ratio: 9/16) {
   .entry-screen-satin .entry-background { mask-image: linear-gradient(transparent, #000 13% 87%, transparent); }
 }
 @media (max-width: 378px) {
