@@ -29,7 +29,8 @@ ORDER_TRANSITIONS = {
     "new": {"confirmed", "cancelled"},
     "confirmed": {"complete", "cancelled"},
 }
-NEW_PRODUCT_LIMIT = 8
+LEGACY_NEW_PRODUCT_LIMIT = 8
+PRODUCT_SECTIONS = {"current": "Актуально", "new": "New"}
 DEMO_PRODUCTS = [
     ("Керамическая кружка", "Посуда", "Керамическая кружка для утреннего кофе и чая.", 480, "mug"),
     ("Ароматическая свеча", "Декор", "Свеча в лаконичной стеклянной банке.", 590, "candle"),
@@ -196,11 +197,19 @@ def create_app(config=None):
     def catalog():
         view = "new" if request.args.get("view") == "new" else None
         category = request.args.get("category", "")
-        available = "SELECT * FROM products WHERE status = 'available'"
+        available = """SELECT products.*, product_sections.section FROM products
+                       LEFT JOIN product_sections ON product_sections.product_id = products.id
+                       WHERE products.status = 'available'"""
         if view == "new":
-            available += f" ORDER BY id DESC LIMIT {NEW_PRODUCT_LIMIT}"
-        scope = f"WITH visible_products AS ({available}) "
-        query = scope + "SELECT * FROM visible_products"
+            scope = f"""WITH available AS ({available}),
+                       recent_legacy AS (SELECT * FROM available WHERE section IS NULL
+                                        ORDER BY id DESC LIMIT {LEGACY_NEW_PRODUCT_LIMIT}),
+                       visible AS (SELECT * FROM available WHERE section = 'new'
+                                   UNION ALL SELECT * FROM recent_legacy)"""
+        else:
+            scope = f"""WITH visible AS ({available}
+                                        AND (product_sections.section = 'current' OR product_sections.section IS NULL))"""
+        query = scope + " SELECT * FROM visible"
         if category:
             products = db().execute(query + " WHERE category = ? ORDER BY id DESC", (category,)).fetchall()
             if not products:
@@ -209,7 +218,7 @@ def create_app(config=None):
             products = db().execute(query + " ORDER BY id DESC").fetchall()
         if app.config["DEMO"] and view is None:
             products.sort(key=lambda item: (item["demo"], item["id"] if item["demo"] else -item["id"]))
-        return render_template("catalog.html", products=products, view=view)
+        return render_template("catalog.html", products=products, view=view, category=category, saved=cart_product_ids())
 
     @app.get("/media/<media_id>")
     def media(media_id):
@@ -231,7 +240,11 @@ def create_app(config=None):
         return response
 
     def product_by_id(product_id):
-        product = db().execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        product = db().execute(
+            """SELECT products.*, product_sections.section FROM products
+               LEFT JOIN product_sections ON product_sections.product_id = products.id WHERE products.id = ?""",
+            (product_id,),
+        ).fetchone()
         if product is None:
             abort(404)
         return product
@@ -241,6 +254,23 @@ def create_app(config=None):
 
     def cart_key():
         return digest(csrf_token())
+
+    def cart_product_ids():
+        if "csrf" not in session:
+            return set()
+        rows = db().execute("SELECT product_id FROM cart_items WHERE cart_key = ?", (cart_key(),)).fetchall()
+        return {row["product_id"] for row in rows}
+
+    @app.get("/product/<int:product_id>")
+    def product_photo(product_id):
+        product = product_by_id(product_id)
+        if product["status"] != "available":
+            return render_template("unavailable.html"), 409
+        view = "new" if request.args.get("view", product["section"]) == "new" else None
+        category = request.args.get("category")
+        return render_template(
+            "product_photo.html", product=product, in_cart=product_id in cart_product_ids(), view=view, category=category,
+        )
 
     def remove_cart_item(connection, product_id):
         connection.execute(
@@ -273,6 +303,15 @@ def create_app(config=None):
                     "INSERT INTO cart_items (cart_key, product_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                     (cart_key(), product_id),
                 )
+        if action == "add":
+            return_to = request.args.get("return_to")
+            view = "new" if request.args.get("view") == "new" else None
+            category = request.args.get("category") or None
+            if return_to == "catalog":
+                target = url_for("catalog", view=view, category=category, _anchor=f"product-{product_id}")
+                return redirect(target, code=303)
+            if return_to == "photo":
+                return redirect(url_for("product_photo", product_id=product_id, view=view, category=category), code=303)
         return redirect(url_for("cart"), code=303)
 
     def render_checkout(product, order_token, status=200):
@@ -371,52 +410,57 @@ def create_app(config=None):
     @app.get("/admin")
     @admin_only
     def admin():
-        products = db().execute("SELECT * FROM products ORDER BY id DESC").fetchall()
-        return render_template("admin_products.html", products=products)
+        products = db().execute(
+            """SELECT products.*, product_sections.section FROM products
+               LEFT JOIN product_sections ON product_sections.product_id = products.id ORDER BY products.id DESC""",
+        ).fetchall()
+        return render_template("admin_products.html", products=products, sections=PRODUCT_SECTIONS)
 
     @app.route("/admin/products/<int:product_id>", methods=["GET", "POST"])
     @app.route("/admin/products/new", methods=["GET", "POST"])
     @admin_only
     def edit_product(product_id=None):
-        product = product_by_id(product_id) if product_id else None
+        product = product_by_id(product_id) if product_id is not None else None
+        section = request.args.get("section", "current")
+        if product is None and section not in PRODUCT_SECTIONS:
+            abort(404)
+        section_label = PRODUCT_SECTIONS.get(section)
         if request.method == "POST":
             try:
-                name = field("name", 100, required=True)
-                category = field("category", 45, required=True)
                 description = field("description", 800)
                 price = parse_price(request.form.get("price", ""))
-                link = https_url("link")
-                new_photo_url = https_url("photo_url")
                 photo = read_image("photo")
-                replace_photo = photo is not None or bool(new_photo_url) or request.form.get("remove_photo") == "1"
-                if sum((photo is not None, bool(new_photo_url), request.form.get("remove_photo") == "1")) > 1:
-                    raise InputError("Выберите один вариант изменения фото.")
+                if product is None and photo is None:
+                    raise InputError("Выберите фото товара.")
                 connection = db()
                 with connection.write():
-                    existing = product_by_id(product_id) if product_id else None
                     photo_id = save_image(connection, photo) if photo else None
-                    photo_url = new_photo_url
-                    if existing and not replace_photo:
-                        photo_id, photo_url = existing["photo_id"], existing["photo_url"]
-                    values = (name, category, description, price, link, photo_id, photo_url)
-                    if existing:
+                    if product is not None:
+                        existing = product_by_id(product_id)
                         connection.execute(
-                            """UPDATE products SET name = ?, category = ?, description = ?, price = ?,
-                               link = ?, photo_id = ?, photo_url = ? WHERE id = ?""", (*values, product_id),
+                            "UPDATE products SET description = ?, price = ?, photo_id = ?, photo_url = ? WHERE id = ?",
+                            (description, price, photo_id or existing["photo_id"],
+                             "" if photo_id else existing["photo_url"], product_id),
                         )
-                        if existing["photo_id"] != photo_id:
+                        if photo_id:
                             remove_unused_media(connection, existing["photo_id"])
                     else:
+                        added = connection.execute(
+                            """INSERT INTO products (name, category, description, price, photo_id)
+                               VALUES ('Товар', ?, ?, ?, ?) RETURNING id""",
+                            (section_label, description, price, photo_id),
+                        ).fetchone()
+                        added_id = added["id"]
+                        connection.execute("UPDATE products SET name = ? WHERE id = ?", (f"Товар №{added_id}", added_id))
                         connection.execute(
-                            """INSERT INTO products (name, category, description, price, link, photo_id, photo_url)
-                               VALUES (?, ?, ?, ?, ?, ?, ?)""", values,
+                            "INSERT INTO product_sections (product_id, section) VALUES (?, ?)", (added_id, section),
                         )
-                flash("Товар сохранён.", "success")
+                flash(f"Товар добавлен в «{section_label}»." if product is None else "Товар сохранён.", "success")
                 return redirect(url_for("admin"), code=303)
             except InputError as error:
                 flash(str(error), "error")
-                return render_template("product_form.html", product=product), 400
-        return render_template("product_form.html", product=product)
+                return render_template("product_form.html", product=product, section_label=section_label), 400
+        return render_template("product_form.html", product=product, section_label=section_label)
 
     @app.post("/admin/products/<int:product_id>/visibility")
     @admin_only

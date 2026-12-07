@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_forms.html" import product_image with context %}
+{% from "_forms.html" import cart_action, product_image with context %}
 {% block title %}{{ 'Новинки' if view else 'Каталог' }} · {{ shop.title }}{% endblock %}
 {% block body_class %}catalog-page{% endblock %}
 {% block header %}{% endblock %}
@@ -10,10 +10,13 @@
 </a>
 <section id="catalog" class="wrap catalog product-grid" aria-label="{{ 'New' if view else 'Актуально' }}">
   {% for product in products %}
-    <a class="product-card" href="{{ url_for('order', product_id=product.id) }}" aria-label="{{ product.name }}, {{ product.price | money }}">
-      <span class="product-photo">{{ product_image(product, show_placeholder_text=false) }}</span>
+    <article class="product-card" id="product-{{ product.id }}">
+      <a class="product-photo" href="{{ url_for('product_photo', product_id=product.id, view=view, category=category or none) }}" aria-label="Открыть фото: {{ product.name }}">
+        {{ product_image(product, show_placeholder_text=false) }}
+      </a>
       <strong class="product-price">{{ product.price | money }}</strong>
-    </a>
+      <div class="product-cart-action">{{ cart_action(product, product.id in saved, 'catalog', view, category) }}</div>
+    </article>
   {% endfor %}
 </section>
 <a class="catalog-cart" href="{{ url_for('cart') }}" aria-label="Корзина">

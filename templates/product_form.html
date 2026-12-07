@@ -2,28 +2,17 @@
 {% from "_forms.html" import csrf, product_image with context %}
 {% block admin_content %}
 <a class="back" href="{{ url_for('admin') }}">← К товарам</a>
-<h1 class="form-title">{{ 'Редактирование товара' if product else 'Новый товар' }}</h1>
+<h1 class="form-title">{% if product %}Редактирование товара{% else %}Добавить в «{{ section_label }}»{% endif %}</h1>
 <form class="panel form-fields edit-form" method="post" enctype="multipart/form-data">
   {{ csrf() }}
-  <label>Название <input name="name" required maxlength="100" value="{{ request.form.get('name', product.name if product else '') }}"></label>
-  <div class="form-pair">
-    <label>Категория <input name="category" required maxlength="45" value="{{ request.form.get('category', product.category if product else '') }}"></label>
-    <label>Цена, ₴ <input name="price" required inputmode="decimal" maxlength="10" value="{{ request.form.get('price', '%.2f' | format(product.price / 100) if product else '') }}"></label>
-  </div>
-  <label>Описание <textarea name="description" rows="4" maxlength="800">{{ request.form.get('description', product.description if product else '') }}</textarea></label>
-  <label>Ссылка «Подробнее» <span class="optional">необязательно</span> <input type="url" name="link" maxlength="2048" placeholder="https://…" value="{{ request.form.get('link', product.link if product else '') }}"></label>
-  <fieldset>
-    <legend>Фотография</legend>
-    {% if product and photo_for(product) %}
-      <div class="preview-photo">{{ product_image(product, false) }}</div>
-    {% endif %}
-    <label>Загрузить файл <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
-    <label>Или вставить ссылку на фото <input type="url" name="photo_url" maxlength="2048" placeholder="https://…" value="{{ request.form.get('photo_url', '') }}"></label>
-    {% if product and photo_for(product) %}
-      <label class="check"><input type="checkbox" name="remove_photo" value="1"> Убрать текущее фото</label>
-    {% endif %}
-    <p class="field-hint">JPG, PNG или WebP до 8 МБ.</p>
-  </fieldset>
-  <div class="row-actions"><button type="submit" class="button primary">Сохранить товар</button><a class="button subtle" href="{{ url_for('admin') }}">Отмена</a></div>
+  {% if product and photo_for(product) %}
+    <div class="preview-photo">{{ product_image(product, false) }}</div>
+  {% endif %}
+  <label>Фото <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"{% if not product %} required{% endif %}></label>
+  <label>Цена, ₴ <input name="price" required inputmode="decimal" maxlength="10" value="{{ request.form.get('price', '%.2f' | format(product.price / 100) if product else '') }}"></label>
+  <label>Описание <span class="optional">необязательно</span>
+    <textarea name="description" rows="3" maxlength="800">{{ request.form.get('description', product.description if product else '') }}</textarea>
+  </label>
+  <button type="submit" class="button primary">{{ 'Сохранить' if product else 'Опубликовать' }}</button>
 </form>
 {% endblock %}

@@ -20,6 +20,17 @@
   {% endif %}
 {%- endmacro %}
 
+{% macro cart_action(product, in_cart, return_to, view=none, category=none) -%}
+  {% if in_cart %}
+    <a class="button primary" href="{{ url_for('cart') }}">В корзине</a>
+  {% else %}
+    <form method="post" action="{{ url_for('change_cart', product_id=product.id, return_to=return_to, view=view, category=category or none) }}">
+      {{ csrf() }}
+      <button class="button primary" name="action" value="add" type="submit">Добавить в корзину</button>
+    </form>
+  {% endif %}
+{%- endmacro %}
+
 {% macro status_action(endpoint, id_name, id_value, status, label, style='secondary') -%}
   <form method="post" action="{{ url_for(endpoint, **{id_name: id_value}) }}">
     {{ csrf() }}

@@ -1,9 +1,9 @@
 {% extends "admin_base.html" %}
 {% from "_forms.html" import status_action, product_image with context %}
 {% block admin_content %}
-<div class="admin-heading">
-  <div><h1>Товары</h1><p class="muted">Управляйте карточками, ценами и фотографиями.</p></div>
-  <a class="button primary" href="{{ url_for('edit_product') }}"><span aria-hidden="true">+</span> Добавить товар</a>
+<div class="admin-add-products">
+  <a class="button primary" href="{{ url_for('edit_product', section='new') }}">Добавить New</a>
+  <a class="button primary" href="{{ url_for('edit_product', section='current') }}">Добавить Актуально</a>
 </div>
 {% if products %}
 <div class="admin-list">
@@ -12,7 +12,7 @@
     <div class="item-photo">{{ product_image(product) }}</div>
     <div class="item-description">
       <h2>{{ product.name }}</h2>
-      <p>{{ product.category }} · {{ product.price | money }}</p>
+      <p>{{ sections.get(product.section, product.category) }} · {{ product.price | money }}</p>
     </div>
     <span class="status {{ product.status }}">{{ product_states[product.status] }}</span>
     <div class="row-actions">
@@ -26,7 +26,5 @@
   </article>
   {% endfor %}
 </div>
-{% else %}
-  <div class="empty panel"><h2>Товаров пока нет</h2><p>Добавьте первую карточку, чтобы она появилась на витрине.</p></div>
 {% endif %}
 {% endblock %}
