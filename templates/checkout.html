@@ -14,6 +14,14 @@
         <strong class="price">{{ product.price | money }}</strong>
         {% if product.description %}<p class="description prelines">{{ product.description }}</p>{% endif %}
         {% if product.link %}<a class="text-link" href="{{ product.link }}" target="_blank" rel="noopener noreferrer">Подробнее о товаре ↗</a>{% endif %}
+        {% if in_cart %}
+          <a class="button outline checkout-cart-action" href="{{ url_for('cart') }}">В корзине</a>
+        {% else %}
+          <form class="checkout-cart-action" action="{{ url_for('change_cart', product_id=product.id) }}" method="post">
+            {{ csrf() }}
+            <button class="button outline" name="action" value="add" type="submit">В корзину</button>
+          </form>
+        {% endif %}
       </div>
     </article>
     <form class="panel form-fields" method="post">

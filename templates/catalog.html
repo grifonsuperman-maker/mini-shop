@@ -2,48 +2,25 @@
 {% from "_forms.html" import product_image with context %}
 {% block title %}{{ 'Новинки' if view else 'Каталог' }} · {{ shop.title }}{% endblock %}
 {% block body_class %}catalog-page{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
 {% block content %}
-<div class="catalog-branding">
+<a class="catalog-branding" href="{{ url_for('home') }}" aria-label="На главную">
   <img src="{{ url_for('static', filename='brand/miniseshka-catalog.webp') }}" alt="miniseshka" width="864" height="1536" fetchpriority="high">
-</div>
-<section id="catalog" class="wrap catalog" aria-labelledby="catalog-title">
-  <header class="catalog-intro">
-    <h1 id="catalog-title">{{ 'Новинки' if view else shop.headline }}</h1>
-    {% if not view and shop.intro %}<p>{{ shop.intro }}</p>{% endif %}
-  </header>
-  {% if categories %}
-  <div class="catalog-head">
-    <nav class="filters" aria-label="Категории товаров">
-      <a class="pill{{ ' active' if not category }}" {% if not category %}aria-current="true"{% endif %} href="{{ url_for('catalog', view=view) }}">Все товары</a>
-      {% for item in categories %}
-        <a class="pill{{ ' active' if category == item.category }}" {% if category == item.category %}aria-current="true"{% endif %} href="{{ url_for('catalog', view=view, category=item.category) }}">{{ item.category }}</a>
-      {% endfor %}
-    </nav>
-  </div>
-  {% endif %}
-  {% if products %}
-    <div class="product-grid">
-      {% for product in products %}
-      <article class="product-card">
-        <a class="product-photo" href="{{ url_for('order', product_id=product.id) }}" aria-label="{{ product.name }}">
-          {{ product_image(product) }}
-        </a>
-        <div class="product-copy">
-          <p class="category">{{ product.category }}</p>
-          <h3><a href="{{ url_for('order', product_id=product.id) }}">{{ product.name }}</a></h3>
-          <div class="product-buy">
-            <strong>{{ product.price | money }}</strong>
-            <a class="button outline compact" href="{{ url_for('order', product_id=product.id) }}" aria-label="Заказать: {{ product.name }}">Заказать</a>
-          </div>
-        </div>
-      </article>
-      {% endfor %}
-    </div>
-  {% else %}
-    <div class="empty">
-      <h2>{{ 'Новинок пока нет' if view else 'Каталог пока пуст' }}</h2>
-      <p>Загляните позже, когда появятся товары.</p>
-    </div>
-  {% endif %}
+</a>
+<section id="catalog" class="wrap catalog product-grid" aria-label="{{ 'New' if view else 'Актуально' }}">
+  {% for product in products %}
+    <a class="product-card" href="{{ url_for('order', product_id=product.id) }}" aria-label="{{ product.name }}, {{ product.price | money }}">
+      <span class="product-photo">{{ product_image(product, show_placeholder_text=false) }}</span>
+      <strong class="product-price">{{ product.price | money }}</strong>
+    </a>
+  {% endfor %}
 </section>
+<a class="catalog-cart" href="{{ url_for('cart') }}" aria-label="Корзина">
+  <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    <path d="M2 3h3l2.6 11a2 2 0 0 0 1.9 1.5h8.1a2 2 0 0 0 1.9-1.4L22 7H6"/>
+    <circle cx="10" cy="20" r="1.3"/>
+    <circle cx="18" cy="20" r="1.3"/>
+  </svg>
+</a>
 {% endblock %}

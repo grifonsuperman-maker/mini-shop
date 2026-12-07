@@ -8,12 +8,15 @@
   {% endfor %}
 {%- endmacro %}
 
-{% macro product_image(product, lazy=true) -%}
+{% macro product_image(product, lazy=true, show_placeholder_text=true) -%}
   {% set src = photo_for(product) %}
   {% if src %}
     <img src="{{ src }}" alt="{{ product.name }}"{% if lazy %} loading="lazy"{% endif %}>
   {% else %}
-    <div class="photo-placeholder"><span aria-hidden="true" class="brand-mark"></span><span>Фото скоро появится</span></div>
+    <span class="photo-placeholder">
+      <span aria-hidden="true" class="brand-mark"></span>
+      {% if show_placeholder_text %}<span>Фото скоро появится</span>{% endif %}
+    </span>
   {% endif %}
 {%- endmacro %}
 

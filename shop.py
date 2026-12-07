@@ -200,21 +200,16 @@ def create_app(config=None):
         if view == "new":
             available += f" ORDER BY id DESC LIMIT {NEW_PRODUCT_LIMIT}"
         scope = f"WITH visible_products AS ({available}) "
-        categories = db().execute(
-            scope + "SELECT category FROM visible_products GROUP BY category ORDER BY MIN(id)"
-        ).fetchall()
-        if category and category not in {row["category"] for row in categories}:
-            return redirect(url_for("catalog", view=view))
         query = scope + "SELECT * FROM visible_products"
         if category:
             products = db().execute(query + " WHERE category = ? ORDER BY id DESC", (category,)).fetchall()
+            if not products:
+                return redirect(url_for("catalog", view=view))
         else:
             products = db().execute(query + " ORDER BY id DESC").fetchall()
         if app.config["DEMO"] and view is None:
             products.sort(key=lambda item: (item["demo"], item["id"] if item["demo"] else -item["id"]))
-        return render_template(
-            "catalog.html", products=products, categories=categories, category=category, view=view,
-        )
+        return render_template("catalog.html", products=products, view=view)
 
     @app.get("/media/<media_id>")
     def media(media_id):
@@ -244,6 +239,48 @@ def create_app(config=None):
     def order_by_code(code):
         return db().execute("SELECT * FROM orders WHERE code = ?", (code,)).fetchone()
 
+    def cart_key():
+        return digest(csrf_token())
+
+    def remove_cart_item(connection, product_id):
+        connection.execute(
+            "DELETE FROM cart_items WHERE cart_key = ? AND product_id = ?", (cart_key(), product_id),
+        )
+
+    @app.get("/cart")
+    def cart():
+        products = db().execute(
+            """SELECT products.* FROM cart_items JOIN products ON products.id = cart_items.product_id
+               WHERE cart_items.cart_key = ? ORDER BY products.id DESC""",
+            (cart_key(),),
+        ).fetchall()
+        return render_template("cart.html", products=products)
+
+    @app.post("/cart/items/<int:product_id>")
+    def change_cart(product_id):
+        action = request.form.get("action")
+        if action not in {"add", "remove"}:
+            abort(400)
+        connection = db()
+        with connection.write():
+            if action == "remove":
+                remove_cart_item(connection, product_id)
+            else:
+                product = product_by_id(product_id)
+                if product["status"] != "available":
+                    return render_template("unavailable.html"), 409
+                connection.execute(
+                    "INSERT INTO cart_items (cart_key, product_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    (cart_key(), product_id),
+                )
+        return redirect(url_for("cart"), code=303)
+
+    def render_checkout(product, order_token, status=200):
+        in_cart = db().execute(
+            "SELECT 1 FROM cart_items WHERE cart_key = ? AND product_id = ?", (cart_key(), product["id"]),
+        ).fetchone() is not None
+        return render_template("checkout.html", product=product, order_token=order_token, in_cart=in_cart), status
+
     @app.route("/order/<int:product_id>", methods=["GET", "POST"])
     def order(product_id):
         token = request.form.get("order_token", "") if request.method == "POST" else secrets.token_urlsafe(18)
@@ -272,21 +309,22 @@ def create_app(config=None):
                             return render_template("unavailable.html"), 409
                         if current["price"] != product["price"] or str(current["price"]) != request.form.get("displayed_price"):
                             flash("Цена изменилась. Проверьте сумму перед отправкой заявки.", "error")
-                            return render_template("checkout.html", product=current, order_token=token), 409
+                            return render_checkout(current, token, 409)
                         connection.execute("UPDATE products SET status = 'reserved' WHERE id = ?", (product_id,))
                         connection.execute(
                             """INSERT INTO orders (product_id, product_name, price, customer, contact, note, code)
                                VALUES (?, ?, ?, ?, ?, ?, ?)""",
                             (product_id, current["name"], current["price"], customer, contact, note, token),
                         )
+                        remove_cart_item(connection, product_id)
                     elif previous["product_id"] != product_id:
                         abort(409)
                 session["receipt"] = token
                 return redirect(url_for("receipt"), code=303)
             except InputError as error:
                 flash(str(error), "error")
-                return render_template("checkout.html", product=product, order_token=token), 400
-        return render_template("checkout.html", product=product, order_token=token)
+                return render_checkout(product, token, 400)
+        return render_checkout(product, token)
 
     @app.get("/order/received")
     def receipt():

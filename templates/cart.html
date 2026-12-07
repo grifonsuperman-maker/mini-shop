@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_forms.html" import csrf, product_image with context %}
+{% block title %}Корзина · {{ shop.title }}{% endblock %}
+{% block content %}
+<section class="wrap checkout cart">
+  <a class="back" href="{{ url_for('home') }}">← К разделам</a>
+  <h1>Корзина</h1>
+  {% if products %}
+    <div class="cart-items">
+      {% for product in products %}
+        <article class="panel cart-item">
+          {% if product.status == 'available' %}
+            <a class="item-photo" href="{{ url_for('order', product_id=product.id) }}" aria-label="{{ product.name }}">
+              {{ product_image(product, show_placeholder_text=false) }}
+            </a>
+            <div class="cart-item-copy">
+              <h2>{{ product.name }}</h2>
+              <strong>{{ product.price | money }}</strong>
+            </div>
+          {% else %}
+            <p class="cart-item-unavailable muted">Товар больше недоступен.</p>
+          {% endif %}
+          <div class="row-actions">
+            {% if product.status == 'available' %}
+              <a class="button primary compact" href="{{ url_for('order', product_id=product.id) }}">Оформить</a>
+            {% endif %}
+            <form action="{{ url_for('change_cart', product_id=product.id) }}" method="post">
+              {{ csrf() }}
+              <button class="button subtle compact" name="action" value="remove" type="submit">Убрать</button>
+            </form>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="panel">Корзина пока пуста.</p>
+  {% endif %}
+</section>
+{% endblock %}

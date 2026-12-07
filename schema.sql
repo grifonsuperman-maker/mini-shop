@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS products (
     demo INTEGER NOT NULL DEFAULT 0 CHECK (demo IN (0, 1))
 );
 
+CREATE TABLE IF NOT EXISTS cart_items (
+    cart_key TEXT NOT NULL,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    PRIMARY KEY (cart_key, product_id)
+);
+
 CREATE TABLE IF NOT EXISTS orders (
     id INTEGER /* identity */ PRIMARY KEY,
     product_id INTEGER NOT NULL REFERENCES products(id),
