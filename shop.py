@@ -29,6 +29,7 @@ ORDER_TRANSITIONS = {
     "new": {"confirmed", "cancelled"},
     "confirmed": {"complete", "cancelled"},
 }
+NEW_PRODUCT_LIMIT = 8
 DEMO_PRODUCTS = [
     ("Керамическая кружка", "Посуда", "Керамическая кружка для утреннего кофе и чая.", 480, "mug"),
     ("Ароматическая свеча", "Декор", "Свеча в лаконичной стеклянной банке.", 590, "candle"),
@@ -185,22 +186,35 @@ def create_app(config=None):
         return {"status": "ok"}
 
     @app.get("/")
+    def home():
+        category = request.args.get("category")
+        if category:
+            return redirect(url_for("catalog", category=category))
+        return render_template("home.html")
+
+    @app.get("/catalog")
     def catalog():
+        view = "new" if request.args.get("view") == "new" else None
         category = request.args.get("category", "")
+        available = "SELECT * FROM products WHERE status = 'available'"
+        if view == "new":
+            available += f" ORDER BY id DESC LIMIT {NEW_PRODUCT_LIMIT}"
+        scope = f"WITH visible_products AS ({available}) "
         categories = db().execute(
-            """SELECT category FROM products WHERE status = 'available'
-               GROUP BY category ORDER BY MIN(id)"""
+            scope + "SELECT category FROM visible_products GROUP BY category ORDER BY MIN(id)"
         ).fetchall()
         if category and category not in {row["category"] for row in categories}:
-            return redirect(url_for("catalog"))
-        query = "SELECT * FROM products WHERE status = 'available'"
+            return redirect(url_for("catalog", view=view))
+        query = scope + "SELECT * FROM visible_products"
         if category:
-            products = db().execute(query + " AND category = ? ORDER BY id DESC", (category,)).fetchall()
+            products = db().execute(query + " WHERE category = ? ORDER BY id DESC", (category,)).fetchall()
         else:
             products = db().execute(query + " ORDER BY id DESC").fetchall()
-        if app.config["DEMO"]:
+        if app.config["DEMO"] and view is None:
             products.sort(key=lambda item: (item["demo"], item["id"] if item["demo"] else -item["id"]))
-        return render_template("catalog.html", products=products, categories=categories, category=category)
+        return render_template(
+            "catalog.html", products=products, categories=categories, category=category, view=view,
+        )
 
     @app.get("/media/<media_id>")
     def media(media_id):

@@ -1,32 +1,22 @@
 {% extends "base.html" %}
 {% from "_forms.html" import product_image with context %}
+{% block title %}{{ 'Новинки' if view else 'Каталог' }} · {{ shop.title }}{% endblock %}
 {% block content %}
-<section class="wrap landing" aria-labelledby="headline">
-  <div class="hero{% if shop.background_id or demo %} has-image{% endif %}">
-    {% if shop.background_id %}
-      <img class="hero-photo" src="{{ url_for('media', media_id=shop.background_id) }}" alt="" fetchpriority="high">
-    {% elif demo %}
-      <img class="hero-photo" src="{{ url_for('static', filename='demo/hero.webp') }}" alt="" fetchpriority="high">
-    {% endif %}
-    <div class="hero-copy">
-      <h1 id="headline">{{ shop.headline }}</h1>
-      {% if shop.intro %}<p>{{ shop.intro }}</p>{% endif %}
-      <a class="button primary" href="#catalog">Смотреть каталог <span aria-hidden="true">↓</span></a>
-    </div>
-  </div>
-</section>
 <section id="catalog" class="wrap catalog" aria-labelledby="catalog-title">
+  <header class="catalog-intro">
+    <h1 id="catalog-title">{{ 'Новинки' if view else shop.headline }}</h1>
+    {% if not view and shop.intro %}<p>{{ shop.intro }}</p>{% endif %}
+  </header>
+  {% if categories %}
   <div class="catalog-head">
-    <h2 id="catalog-title">Каталог</h2>
-    {% if categories %}
-      <nav class="filters" aria-label="Категории товаров">
-        <a class="pill{{ ' active' if not category }}" {% if not category %}aria-current="true"{% endif %} href="{{ url_for('catalog') }}#catalog">Все товары</a>
-        {% for item in categories %}
-          <a class="pill{{ ' active' if category == item.category }}" {% if category == item.category %}aria-current="true"{% endif %} href="{{ url_for('catalog', category=item.category) }}#catalog">{{ item.category }}</a>
-        {% endfor %}
-      </nav>
-    {% endif %}
+    <nav class="filters" aria-label="Категории товаров">
+      <a class="pill{{ ' active' if not category }}" {% if not category %}aria-current="true"{% endif %} href="{{ url_for('catalog', view=view) }}">Все товары</a>
+      {% for item in categories %}
+        <a class="pill{{ ' active' if category == item.category }}" {% if category == item.category %}aria-current="true"{% endif %} href="{{ url_for('catalog', view=view, category=item.category) }}">{{ item.category }}</a>
+      {% endfor %}
+    </nav>
   </div>
+  {% endif %}
   {% if products %}
     <div class="product-grid">
       {% for product in products %}
@@ -47,7 +37,7 @@
     </div>
   {% else %}
     <div class="empty">
-      <h3>Каталог пока пуст</h3>
+      <h2>{{ 'Новинок пока нет' if view else 'Каталог пока пуст' }}</h2>
       <p>Загляните позже, когда появятся товары.</p>
     </div>
   {% endif %}
