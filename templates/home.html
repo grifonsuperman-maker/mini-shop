@@ -3,11 +3,11 @@
 {% block header %}{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
-<section class="entry-screen" aria-label="{{ shop.title }}">
+<section class="entry-screen{% if not shop.background_id %} entry-screen-satin{% endif %}" aria-label="{{ shop.title }}">
   {% if shop.background_id %}
     <img class="entry-background" src="{{ url_for('media', media_id=shop.background_id) }}" alt="" fetchpriority="high">
-  {% elif demo %}
-    <img class="entry-background" src="{{ url_for('static', filename='demo/hero.webp') }}" alt="" fetchpriority="high">
+  {% else %}
+    <img class="entry-background" src="{{ url_for('static', filename='brand/miniseshka-satin.webp') }}" alt="miniseshka" width="864" height="1536" fetchpriority="high">
   {% endif %}
   {% if shop.logo_id %}
     <img class="entry-logo" src="{{ url_for('media', media_id=shop.logo_id) }}" alt="{{ shop.title }}">

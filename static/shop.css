@@ -108,13 +108,40 @@ h3 { font-size: 1rem; line-height: 1.35; }
   height: 100%;
   object-fit: cover;
 }
-.entry-screen:has(.entry-background)::before {
+.entry-screen:not(.entry-screen-satin):has(.entry-background)::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   background: linear-gradient(150deg, rgb(9 19 15 / 37%), rgb(9 19 15 / 51%));
 }
+.entry-screen-satin {
+  min-height: max(520px, 100vh);
+  min-height: max(520px, 100svh);
+  align-items: end;
+  padding-block: 24px clamp(24px, 10vh, 84px);
+  overflow: clip;
+  background: #dfd1c0 url(brand/miniseshka-satin.webp) center top / max(100%, 150vh, 840px) auto no-repeat;
+}
+.entry-screen-satin .entry-background {
+  inset: 50% auto auto 50%;
+  width: min(100%, 760px);
+  height: auto;
+  transform: translate(-50%, -50%);
+}
+.entry-screen-satin .entry-actions { width: min(100%, 540px); }
+.entry-screen-satin .entry-button {
+  min-height: 64px;
+  background: rgb(255 249 238 / 60%);
+  border-color: rgb(89 53 34 / 34%);
+  color: #4a2b1b;
+  font-family: var(--display);
+  box-shadow: 0 10px 28px rgb(58 32 17 / 15%);
+  backdrop-filter: blur(9px);
+}
+.entry-screen-satin .entry-button:hover { background: rgb(255 249 238 / 88%); }
+.entry-screen-satin .entry-button:focus-visible { outline-color: #4a2b1b; }
+.entry-screen-satin .entry-arrow { background: rgb(89 53 34 / 10%); }
 .entry-logo {
   position: absolute;
   inset-block-start: 28px;
@@ -309,6 +336,15 @@ input::file-selector-button { border: 0; background: var(--wash); padding: 6px 9
 @media (max-width: 480px) {
   .entry-actions { grid-template-columns: minmax(0, 1fr); width: min(100%, 340px); gap: 12px; }
   .entry-button { min-height: 70px; border-radius: 15px; padding-inline: 21px; }
+}
+@media (max-width: 600px) {
+  .entry-screen-satin .entry-actions { grid-template-columns: minmax(0, 1fr); width: min(100%, 340px); gap: 12px; }
+}
+@media (min-width: 761px) {
+  .entry-screen-satin .entry-background { mask-image: linear-gradient(90deg, transparent, #000 7% 93%, transparent); }
+}
+@media (max-width: 760px) and (max-aspect-ratio: 9/16) {
+  .entry-screen-satin .entry-background { mask-image: linear-gradient(transparent, #000 13% 87%, transparent); }
 }
 @media (max-width: 378px) {
   .admin-label { display: none; }
