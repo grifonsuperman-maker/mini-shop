@@ -213,6 +213,45 @@ h3 { font-size: 1rem; line-height: 1.35; }
 .button.subtle { background: transparent; color: var(--muted); border-color: var(--border); }
 .button.subtle:hover { background: #f1f1e9; }
 .button.compact { min-height: 38px; padding: 8px 12px; font-size: .86rem; }
+.catalog-page {
+  --ink: #432d23;
+  --muted: #634e41;
+  --accent: #62402e;
+  --border: #e2d1bf;
+  --paper: #fffbf5;
+  isolation: isolate;
+  background: #e7d9cb;
+}
+.catalog-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(rgb(255 248 239 / 32%), rgb(255 248 239 / 57%)),
+    url(brand/miniseshka-catalog.webp) center top / max(100%, 150vh) auto no-repeat;
+}
+.catalog-branding {
+  position: relative;
+  height: clamp(118px, 24vw, 216px);
+  overflow: clip;
+  mask-image: linear-gradient(transparent, #000 22% 78%, transparent);
+}
+.catalog-branding img {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: min(100%, 650px);
+  height: auto;
+  transform: translate(-50%, -48.5%);
+  mask-image: linear-gradient(90deg, transparent, #000 7% 93%, transparent);
+}
+.catalog-page .site-header, .catalog-page .site-footer { background: rgb(255 250 243 / 80%); }
+.catalog-page .empty { border-color: #bda797; background: rgb(255 250 243 / 80%); }
+.catalog-page .pill { border-color: #c9b6a5; background: var(--paper); color: var(--ink); }
+.catalog-page .pill:hover { background: #f1e4d8; }
+.catalog-page .pill.active { border-color: var(--accent); background: var(--accent); color: #fffefa; }
+.catalog-page .button.outline { border-color: #c9b6a5; }
+.catalog-page .button.outline:hover { background: #f1e4d8; }
 .catalog { padding-block: 43px 64px; scroll-margin-top: 24px; }
 .catalog-intro { margin-bottom: 20px; }
 .catalog-intro p { max-width: 56ch; margin-top: 8px; color: var(--muted); }

@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 {% from "_forms.html" import product_image with context %}
 {% block title %}{{ 'Новинки' if view else 'Каталог' }} · {{ shop.title }}{% endblock %}
+{% block body_class %}catalog-page{% endblock %}
 {% block content %}
+<div class="catalog-branding">
+  <img src="{{ url_for('static', filename='brand/miniseshka-catalog.webp') }}" alt="miniseshka" width="864" height="1536" fetchpriority="high">
+</div>
 <section id="catalog" class="wrap catalog" aria-labelledby="catalog-title">
   <header class="catalog-intro">
     <h1 id="catalog-title">{{ 'Новинки' if view else shop.headline }}</h1>
