@@ -78,14 +78,14 @@ class CartCheckoutTest(unittest.TestCase):
     def test_ukrainian_storefront_and_admin(self):
         self.add(self.guest, 1)
         for client, path, copy in [
-            (self.guest, "/", "Новинки"),
+            (self.guest, "/", "New"),
             (self.guest, "/catalog?view=new", "Додати до кошика"),
             (self.guest, "/product/2", "Закрити фото"),
             (self.guest, "/cart", "Оформити замовлення"),
             (self.guest, "/cart/checkout", "Доставка Новою поштою"),
             (self.guest, "/order/2", "Як із вами зв’язатися?"),
             (self.guest, "/admin/login", "Вхід до адмінпанелі"),
-            (self.admin, "/admin", "Додати в «Новинки»"),
+            (self.admin, "/admin", "Додати в «New»"),
             (self.admin, "/admin/orders", "Заявок ще немає"),
             (self.admin, "/admin/products/new?section=new", "Опублікувати"),
             (self.admin, "/admin/appearance", "Зберегти оформлення"),

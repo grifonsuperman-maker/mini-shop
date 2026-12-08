@@ -2,7 +2,7 @@
 {% from "_forms.html" import status_action, product_image with context %}
 {% block admin_content %}
 <div class="admin-add-products">
-  <a class="button primary" href="{{ url_for('edit_product', section='new') }}">Додати в «Новинки»</a>
+  <a class="button primary" href="{{ url_for('edit_product', section='new') }}">Додати в «New»</a>
   <a class="button primary" href="{{ url_for('edit_product', section='current') }}">Додати в «Актуально»</a>
 </div>
 {% if products %}

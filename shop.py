@@ -31,7 +31,7 @@ ORDER_TRANSITIONS = {
 }
 LEGACY_NEW_PRODUCT_LIMIT = 8
 COD_ADVANCE = 20_000
-PRODUCT_SECTIONS = {"current": "Актуально", "new": "Новинки"}
+PRODUCT_SECTIONS = {"current": "Актуально", "new": "New"}
 # Translate only the old built-in defaults, never shop-owner copy.
 LEGACY_SETTINGS_COPY = {
     "title": ("Мини-магазин", "miniseshka"),
