@@ -28,4 +28,5 @@
   </svg>
   {% if cart_count %}<span class="catalog-cart-count" aria-hidden="true">{{ cart_count }}</span>{% endif %}
 </a>
+<script src="{{ url_for('static', filename='refresh-cart.js') }}" defer></script>
 {% endblock %}

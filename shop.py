@@ -30,6 +30,7 @@ ORDER_TRANSITIONS = {
     "confirmed": {"complete", "cancelled"},
 }
 LEGACY_NEW_PRODUCT_LIMIT = 8
+COD_ADVANCE = 20_000
 PRODUCT_SECTIONS = {"current": "Актуально", "new": "New"}
 DEMO_PRODUCTS = [
     ("Керамическая кружка", "Посуда", "Керамическая кружка для утреннего кофе и чая.", 480, "mug"),
@@ -299,6 +300,7 @@ def create_app(config=None):
             "cart_checkout.html", products=products, order_token=token,
             snapshot=checkout_snapshot(products, key), total=sum(p["price"] for p in products),
             ready=bool(products) and all(p["status"] == "available" for p in products),
+            cod_advance=COD_ADVANCE,
         ), status
 
     @app.route("/cart/checkout", methods=["GET", "POST"])
@@ -334,15 +336,30 @@ def create_app(config=None):
                     return render_cart_checkout(products, key, token, 409)
                 try:
                     customer = field("customer", 80, required=True)
-                    contact = field("contact", 100, required=True)
+                    contact = field("contact", 40, required=True)
+                    delivery_city = field("delivery_city", 120, required=True)
+                    delivery_branch = field("delivery_branch", 120, required=True)
                     note = field("note", 500)
-                    if len(contact) < 4:
-                        raise InputError("Укажите телефон или Telegram для связи.")
+                    if not re.fullmatch(r"\+?[0-9 ()-]+", contact) or not 7 <= sum(c.isdigit() for c in contact) <= 15:
+                        raise InputError("Укажите телефон получателя.")
+                    payment_method = request.form.get("payment_method")
+                    if payment_method not in {"cod", "full"}:
+                        raise InputError("Выберите способ оплаты.")
+                    total = sum(product["price"] for product in products)
+                    if payment_method == "cod" and total <= COD_ADVANCE:
+                        raise InputError("Для этой суммы выберите полную оплату.")
                 except InputError as error:
                     flash(str(error), "error")
                     return render_cart_checkout(products, key, token, 400)
 
                 connection.execute("INSERT INTO cart_order_groups (code, cart_key) VALUES (?, ?)", (token, key))
+                upfront_amount = COD_ADVANCE if payment_method == "cod" else total
+                connection.execute(
+                    """INSERT INTO cart_order_details
+                       (group_code, delivery_city, delivery_branch, payment_method, upfront_amount)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (token, delivery_city, delivery_branch, payment_method, upfront_amount),
+                )
                 for product in products:
                     connection.execute("UPDATE products SET status = 'reserved' WHERE id = ?", (product["id"],))
                     order = connection.execute(
@@ -361,9 +378,13 @@ def create_app(config=None):
     @app.get("/cart/received")
     def cart_receipt():
         orders = db().execute(
-            """SELECT orders.id, orders.product_id, orders.product_name, orders.price FROM orders
+            """SELECT orders.id, orders.product_id, orders.product_name, orders.price,
+                      cart_order_details.delivery_city, cart_order_details.delivery_branch,
+                      cart_order_details.payment_method, cart_order_details.upfront_amount
+               FROM orders
                JOIN cart_order_lines ON cart_order_lines.order_id = orders.id
                JOIN cart_order_groups ON cart_order_groups.code = cart_order_lines.group_code
+               LEFT JOIN cart_order_details ON cart_order_details.group_code = cart_order_groups.code
                WHERE cart_order_groups.code = ? AND cart_order_groups.cart_key = ?
                ORDER BY orders.id DESC""",
             (session.get("cart_receipt", ""), cart_key()),
@@ -568,8 +589,13 @@ def create_app(config=None):
     @admin_only
     def admin_orders():
         rows = db().execute(
-            """SELECT orders.*, cart_order_lines.group_code FROM orders
-               LEFT JOIN cart_order_lines ON cart_order_lines.order_id = orders.id ORDER BY orders.id DESC"""
+            """SELECT orders.*, cart_order_lines.group_code, cart_order_details.delivery_city,
+                      cart_order_details.delivery_branch, cart_order_details.payment_method,
+                      cart_order_details.upfront_amount
+               FROM orders
+               LEFT JOIN cart_order_lines ON cart_order_lines.order_id = orders.id
+               LEFT JOIN cart_order_details ON cart_order_details.group_code = cart_order_lines.group_code
+               ORDER BY orders.id DESC"""
         ).fetchall()
         orders = []
         groups = {}

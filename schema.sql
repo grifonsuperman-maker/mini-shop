@@ -75,3 +75,11 @@ CREATE TABLE IF NOT EXISTS cart_order_lines (
 );
 
 CREATE INDEX IF NOT EXISTS cart_order_lines_group ON cart_order_lines(group_code);
+
+CREATE TABLE IF NOT EXISTS cart_order_details (
+    group_code TEXT PRIMARY KEY REFERENCES cart_order_groups(code) ON DELETE CASCADE,
+    delivery_city TEXT NOT NULL,
+    delivery_branch TEXT NOT NULL,
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('cod', 'full')),
+    upfront_amount INTEGER NOT NULL CHECK (upfront_amount > 0)
+);

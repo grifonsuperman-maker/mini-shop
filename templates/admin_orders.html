@@ -27,6 +27,14 @@
       <div><dt>Покупатель</dt><dd>{{ order.customer }}</dd></div>
       <div><dt>Контакт</dt><dd>{{ order.contact }}</dd></div>
       <div><dt>Сумма</dt><dd>{{ order.price | money }}</dd></div>
+      {% if order.payment_method %}
+        <div><dt>Новая почта</dt><dd>{{ order.delivery_city }} · {{ order.delivery_branch }}</dd></div>
+        <div><dt>Способ оплаты</dt><dd>{{ 'Наложенный платёж' if order.payment_method == 'cod' else 'Полная оплата' }}</dd></div>
+        <div><dt>К оплате заранее</dt><dd>{{ order.upfront_amount | money }}</dd></div>
+        {% if order.payment_method == 'cod' %}
+          <div><dt>Остаток при получении</dt><dd>{{ (order.price - order.upfront_amount) | money }}</dd></div>
+        {% endif %}
+      {% endif %}
       {% if order.note %}<div class="order-note"><dt>Комментарий</dt><dd class="prelines">{{ order.note }}</dd></div>{% endif %}
     </dl>
     {% if order.status in ('new', 'confirmed') %}

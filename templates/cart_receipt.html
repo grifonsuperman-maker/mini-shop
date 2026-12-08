@@ -11,7 +11,20 @@
         <strong>{{ item.price | money }}</strong></li>{% endfor %}
     </ul>
     <p><strong>Итого: {{ total | money }}</strong></p>
-    <p class="muted">Мы свяжемся с вами по указанному контакту.</p>
+    {% set details = orders[0] %}
+    {% if details.payment_method %}
+      <div class="receipt-delivery">
+        <p>Новая почта · {{ details.delivery_city }} · {{ details.delivery_branch }}</p>
+        {% if details.payment_method == 'cod' %}
+          <p>Предоплата {{ details.upfront_amount | money }}. При получении за товары {{ (total - details.upfront_amount) | money }}.</p>
+        {% else %}
+          <p>К полной оплате {{ details.upfront_amount | money }}.</p>
+        {% endif %}
+        <p class="muted">Мы свяжемся с вами по указанному телефону и сообщим реквизиты для оплаты.</p>
+      </div>
+    {% else %}
+      <p class="muted">Мы свяжемся с вами по указанному контакту.</p>
+    {% endif %}
     <a class="button primary" href="{{ url_for('home') }}">Вернуться в магазин</a>
   </div>
 </section>

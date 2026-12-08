@@ -421,6 +421,9 @@ input::file-selector-button { border: 0; background: var(--wash); padding: 6px 9
 .optional { margin-left: 5px; }
 .form-fields fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; border: 1px solid var(--border); border-radius: 11px; padding: 15px; }
 .form-fields legend { font-weight: 600; padding-inline: 6px; }
+.checkout-payment-option, .receipt-delivery { display: grid; gap: 6px; }
+.checkout-payment-option .button { width: 100%; }
+.receipt-delivery { margin-top: 12px; }
 .form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .center-panel { margin-inline: auto; max-width: 660px; text-align: center; padding-block: 42px; }
 .center-panel h1 { margin-bottom: 12px; }
