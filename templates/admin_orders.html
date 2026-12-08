@@ -11,10 +11,18 @@
     <div class="order-top">
       <div>
         <p class="category">№{{ order.id }} · {{ order.created_at | kyiv_time }}</p>
-        <h2>{{ order.product_name }}</h2>
+        <h2>{% if order["items"] %}Заказ из корзины{% else %}{{ order.product_name }}{% endif %}</h2>
       </div>
       <span class="status {{ order.status }}">{{ order_states[order.status] }}</span>
     </div>
+    {% if order["items"] %}
+      <ul class="order-product-list">
+        {% for item in order["items"] %}
+          <li><a href="{{ url_for('edit_product', product_id=item.product_id) }}">{{ item.product_name }} · №{{ item.product_id }}</a>
+            <strong>{{ item.price | money }}</strong></li>
+        {% endfor %}
+      </ul>
+    {% endif %}
     <dl class="order-info">
       <div><dt>Покупатель</dt><dd>{{ order.customer }}</dd></div>
       <div><dt>Контакт</dt><dd>{{ order.contact }}</dd></div>

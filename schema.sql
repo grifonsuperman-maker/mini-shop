@@ -62,3 +62,16 @@ CREATE TABLE IF NOT EXISTS login_limits (
     attempts INTEGER NOT NULL,
     until BIGINT NOT NULL
 );
+
+-- Group new cart submissions without rewriting historical single-item orders.
+CREATE TABLE IF NOT EXISTS cart_order_groups (
+    code TEXT PRIMARY KEY,
+    cart_key TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cart_order_lines (
+    order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+    group_code TEXT NOT NULL REFERENCES cart_order_groups(code)
+);
+
+CREATE INDEX IF NOT EXISTS cart_order_lines_group ON cart_order_lines(group_code);

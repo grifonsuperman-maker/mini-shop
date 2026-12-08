@@ -1,0 +1,181 @@
+from io import BytesIO
+from pathlib import Path
+import re
+import sqlite3
+from tempfile import TemporaryDirectory
+import unittest
+
+from PIL import Image
+
+from shop import create_app
+
+
+def html(response):
+    return response.get_data(as_text=True)
+
+
+def form_fields(response):
+    return dict(re.findall(r'<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"', html(response)))
+
+
+def csrf(response):
+    return {"csrf": form_fields(response)["csrf"]}
+
+
+class CartCheckoutTest(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data_path = Path(folder.name)
+        self.app = create_app({
+            "TESTING": True, "DATABASE_URL": "", "DATA_PATH": self.data_path,
+            "ADMIN_PASSWORD": "only-for-local-tests", "DEMO": False,
+        })
+        self.admin = self.app.test_client()
+        self.guest = self.app.test_client()
+        self.other = self.app.test_client()
+        login = csrf(self.admin.get("/admin/login"))
+        self.assertEqual(self.admin.post(
+            "/admin/login", data={**login, "password": "only-for-local-tests"},
+        ).status_code, 303)
+        for section, price in [("current", "123"), ("new", "456")]:
+            url = f"/admin/products/new?section={section}"
+            photo = BytesIO()
+            Image.new("RGB", (32, 24), "blue").save(photo, "PNG")
+            photo.seek(0)
+            fields = {
+                **csrf(self.admin.get(url)), "photo": (photo, "dummy.png"), "price": price,
+            }
+            self.assertIn(self.admin.post(url, data=fields).status_code, (302, 303))
+
+    def sql(self, statement):
+        with sqlite3.connect(self.data_path / "shop.sqlite3") as connection:
+            return connection.execute(statement).fetchall()
+
+    def add(self, client, *products):
+        for product in products:
+            fields = csrf(client.get(f"/product/{product}"))
+            self.assertEqual(client.post(f"/cart/items/{product}", data={**fields, "action": "add"}).status_code, 303)
+
+    def payload(self, client):
+        return {
+            **form_fields(client.get("/cart/checkout")), "customer": "Тестовый покупатель",
+            "contact": "@cart_test", "note": "Тестовый комментарий",
+        }
+
+    def single(self, client, product):
+        url = f"/order/{product}"
+        fields = {**form_fields(client.get(url)), "customer": "Single test", "contact": "@single_test"}
+        self.assertEqual(client.post(url, data=fields).status_code, 303)
+
+    def admin_status(self, target, order_id):
+        fields = {**csrf(self.admin.get("/admin/orders")), "status": target}
+        self.assertEqual(self.admin.post(f"/admin/orders/{order_id}/status", data=fields).status_code, 303)
+
+    def test_cart_order_retries_as_one_and_cancel_restores_both(self):
+        self.add(self.guest, 1, 2)
+        self.assertIn("товаров 2", html(self.guest.get("/catalog")))
+        self.assertIn("Оформить всю корзину", html(self.guest.get("/cart")))
+        self.assertIn("Итого: 579", html(self.guest.get("/cart/checkout")))
+        self.assertEqual(html(self.guest.get("/cart/checkout")).count('name="customer"'), 1)
+        fields = self.payload(self.guest)
+        for _ in range(2):
+            result = self.guest.post("/cart/checkout", data=fields)
+            self.assertEqual(result.status_code, 303)
+            self.assertEqual(result.location, "/cart/received")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM cart_order_groups"), [(1,)])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(2,)])
+        self.assertIn("Позиций: 2", html(self.guest.get("/cart/received")))
+        self.assertIn("Итого: 579", html(self.guest.get("/cart/received")))
+        self.assertNotIn("@cart_test", html(self.guest.get("/cart/received")))
+        self.assertNotIn("/product/1", html(self.other.get("/catalog")))
+        self.assertNotIn("/product/2", html(self.other.get("/catalog?view=new")))
+        self.assertIn("Корзина пока пуста", html(self.guest.get("/cart")))
+        page = html(self.admin.get("/admin/orders"))
+        self.assertEqual(page.count("Заказ из корзины"), 1)
+        self.assertEqual(page.count("@cart_test"), 1)
+        self.assertIn("579", page)
+        self.admin_status("cancelled", 2)
+        self.assertIn("/product/1", html(self.other.get("/catalog")))
+        self.assertIn("/product/2", html(self.other.get("/catalog?view=new")))
+        self.assertEqual(self.sql("SELECT DISTINCT status FROM orders"), [("cancelled",)])
+
+    def test_submit_neither_item_if_other_buyer_reserved_one(self):
+        self.add(self.guest, 1, 2)
+        fields = self.payload(self.guest)
+        self.single(self.other, 2)
+        r = self.guest.post("/cart/checkout", data=fields)
+        self.assertEqual(r.status_code, 409)
+        self.assertNotIn('name="customer"', html(r))
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM cart_order_groups"), [(0,)])
+        self.assertEqual(self.sql("SELECT status FROM products WHERE id=1"), [("available",)])
+        self.assertIn("@single_test", html(self.admin.get("/admin/orders")))
+        self.admin_status("cancelled", 1)
+        self.assertEqual(self.sql("SELECT status FROM products WHERE id=2"), [("available",)])
+
+    def test_reconfirm_when_price_changed(self):
+        self.add(self.guest, 1, 2)
+        fields = self.payload(self.guest)
+        self.sql("UPDATE products SET price=22000 WHERE id=1")
+        r = self.guest.post("/cart/checkout", data=fields)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Итого: 676", html(r))
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(0,)])
+        refreshed = form_fields(r)
+        self.assertEqual(self.guest.post("/cart/checkout", data={**fields, **refreshed}).status_code, 303)
+
+    def test_reconfirm_when_cart_content_changed(self):
+        self.add(self.guest, 1)
+        fields = self.payload(self.guest)
+        self.add(self.guest, 2)
+        self.assertEqual(self.guest.post("/cart/checkout", data=fields).status_code, 409)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(0,)])
+
+    def test_admin_completes_together(self):
+        self.add(self.guest, 1, 2)
+        self.assertEqual(self.guest.post("/cart/checkout", data=self.payload(self.guest)).status_code, 303)
+        self.admin_status("confirmed", 1)
+        self.admin_status("complete", 2)
+        self.assertEqual(self.sql("SELECT DISTINCT status FROM products"), [("sold",)])
+        self.assertEqual(self.sql("SELECT DISTINCT status FROM orders"), [("complete",)])
+
+    def test_group_receipt_and_duplicate_submission_stay_with_buyer(self):
+        self.add(self.guest, 1)
+        data = self.payload(self.guest)
+        self.assertEqual(self.guest.post("/cart/checkout", data=data).status_code, 303)
+        self.assertEqual(self.other.get("/cart/received").status_code, 302)
+        self.add(self.other, 2)
+        other_data = self.payload(self.other)
+        self.assertEqual(self.other.post(
+            "/cart/checkout", data={**other_data, "order_token": data["order_token"]},
+        ).status_code, 409)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(1,)])
+
+
+    def test_failure_on_second_item_rolls_back_entire_transaction(self):
+        self.add(self.guest, 1, 2)
+        fields = self.payload(self.guest)
+        self.sql("""CREATE TRIGGER fail_test_line BEFORE INSERT ON orders
+                    WHEN NEW.product_id = 1 BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.guest.post("/cart/checkout", data=fields)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(0,)])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM cart_order_groups"), [(0,)])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM cart_items"), [(2,)])
+        self.assertEqual(self.sql("SELECT DISTINCT status FROM products"), [("available",)])
+
+    def test_startup_keeps_existing_single_item_order(self):
+        self.single(self.guest, 1)
+        self.sql("DROP TABLE cart_order_lines")
+        self.sql("DROP TABLE cart_order_groups")
+        create_app({
+            "TESTING": True, "DATABASE_URL": "", "DATA_PATH": self.data_path,
+            "ADMIN_PASSWORD": "only-for-local-tests", "DEMO": False,
+        })
+        self.assertEqual(self.sql("SELECT customer, status FROM orders"), [("Single test", "new")])
+        self.assertIn("@single_test", html(self.admin.get("/admin/orders")))
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM cart_order_groups"), [(0,)])
+
+
+if __name__ == "__main__":
+    unittest.main()

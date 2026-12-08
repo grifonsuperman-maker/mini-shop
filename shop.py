@@ -277,14 +277,100 @@ def create_app(config=None):
             "DELETE FROM cart_items WHERE cart_key = ? AND product_id = ?", (cart_key(), product_id),
         )
 
-    @app.get("/cart")
-    def cart():
-        products = db().execute(
+    def cart_products(connection, key):
+        return connection.execute(
             """SELECT products.* FROM cart_items JOIN products ON products.id = cart_items.product_id
                WHERE cart_items.cart_key = ? ORDER BY products.id DESC""",
-            (cart_key(),),
+            (key,),
         ).fetchall()
-        return render_template("cart.html", products=products)
+
+    @app.get("/cart")
+    def cart():
+        products = cart_products(db(), cart_key())
+        return render_template("cart.html", products=products, total=sum(p["price"] for p in products))
+
+    def checkout_snapshot(products, key):
+        items = ",".join(f"{product['id']}:{product['price']}" for product in products)
+        message = f"cart-checkout:{key}:{items}".encode("utf-8")
+        return hmac.new(app.secret_key.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+    def render_cart_checkout(products, key, token, status=200):
+        return render_template(
+            "cart_checkout.html", products=products, order_token=token,
+            snapshot=checkout_snapshot(products, key), total=sum(p["price"] for p in products),
+            ready=bool(products) and all(p["status"] == "available" for p in products),
+        ), status
+
+    @app.route("/cart/checkout", methods=["GET", "POST"])
+    def cart_checkout():
+        connection = db()
+        key = cart_key()
+        if request.method == "GET":
+            products = cart_products(connection, key)
+            if not products:
+                return redirect(url_for("cart"))
+            return render_cart_checkout(products, key, secrets.token_urlsafe(18))
+
+        token = request.form.get("order_token", "")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{24}", token):
+            abort(400)
+        with connection.write():
+            previous = connection.execute(
+                "SELECT cart_key FROM cart_order_groups WHERE code = ?", (token,),
+            ).fetchone()
+            if previous is not None:
+                if not secrets.compare_digest(previous["cart_key"], key):
+                    abort(409)
+            else:
+                products = cart_products(connection, key)
+                if not products or any(p["status"] != "available" for p in products):
+                    flash("Корзина изменилась. Проверьте наличие товаров перед отправкой.", "error")
+                    return render_cart_checkout(products, key, token, 409)
+                submitted = request.form.get("snapshot", "")
+                if not re.fullmatch(r"[0-9a-f]{64}", submitted) or not secrets.compare_digest(
+                    checkout_snapshot(products, key), submitted,
+                ):
+                    flash("Состав корзины или цена изменились. Проверьте заказ и отправьте его снова.", "error")
+                    return render_cart_checkout(products, key, token, 409)
+                try:
+                    customer = field("customer", 80, required=True)
+                    contact = field("contact", 100, required=True)
+                    note = field("note", 500)
+                    if len(contact) < 4:
+                        raise InputError("Укажите телефон или Telegram для связи.")
+                except InputError as error:
+                    flash(str(error), "error")
+                    return render_cart_checkout(products, key, token, 400)
+
+                connection.execute("INSERT INTO cart_order_groups (code, cart_key) VALUES (?, ?)", (token, key))
+                for product in products:
+                    connection.execute("UPDATE products SET status = 'reserved' WHERE id = ?", (product["id"],))
+                    order = connection.execute(
+                        """INSERT INTO orders (product_id, product_name, price, customer, contact, note, code)
+                           VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""",
+                        (product["id"], product["name"], product["price"], customer, contact, note,
+                         secrets.token_urlsafe(18)),
+                    ).fetchone()
+                    connection.execute(
+                        "INSERT INTO cart_order_lines (order_id, group_code) VALUES (?, ?)", (order["id"], token),
+                    )
+                connection.execute("DELETE FROM cart_items WHERE cart_key = ?", (key,))
+        session["cart_receipt"] = token
+        return redirect(url_for("cart_receipt"), code=303)
+
+    @app.get("/cart/received")
+    def cart_receipt():
+        orders = db().execute(
+            """SELECT orders.id, orders.product_id, orders.product_name, orders.price FROM orders
+               JOIN cart_order_lines ON cart_order_lines.order_id = orders.id
+               JOIN cart_order_groups ON cart_order_groups.code = cart_order_lines.group_code
+               WHERE cart_order_groups.code = ? AND cart_order_groups.cart_key = ?
+               ORDER BY orders.id DESC""",
+            (session.get("cart_receipt", ""), cart_key()),
+        ).fetchall()
+        if not orders:
+            return redirect(url_for("catalog"))
+        return render_template("cart_receipt.html", orders=orders, total=sum(row["price"] for row in orders))
 
     @app.post("/cart/items/<int:product_id>")
     def change_cart(product_id):
@@ -481,7 +567,22 @@ def create_app(config=None):
     @app.get("/admin/orders")
     @admin_only
     def admin_orders():
-        orders = db().execute("SELECT * FROM orders ORDER BY id DESC").fetchall()
+        rows = db().execute(
+            """SELECT orders.*, cart_order_lines.group_code FROM orders
+               LEFT JOIN cart_order_lines ON cart_order_lines.order_id = orders.id ORDER BY orders.id DESC"""
+        ).fetchall()
+        orders = []
+        groups = {}
+        for row in rows:
+            code = row["group_code"]
+            if code is None:
+                orders.append({**dict(row), "items": []})
+                continue
+            if code not in groups:
+                groups[code] = {**dict(row), "items": [], "price": 0}
+                orders.append(groups[code])
+            groups[code]["items"].append(row)
+            groups[code]["price"] += row["price"]
         return render_template("admin_orders.html", orders=orders)
 
     @app.post("/admin/orders/<int:order_id>/status")
@@ -493,14 +594,22 @@ def create_app(config=None):
             current = connection.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
             if current is None:
                 abort(404)
-            if target in ORDER_TRANSITIONS.get(current["status"], set()):
-                connection.execute("UPDATE orders SET status = ? WHERE id = ?", (target, order_id))
+            group = connection.execute(
+                "SELECT group_code FROM cart_order_lines WHERE order_id = ?", (order_id,),
+            ).fetchone()
+            rows = [current] if group is None else connection.execute(
+                """SELECT orders.* FROM orders JOIN cart_order_lines ON cart_order_lines.order_id = orders.id
+                   WHERE cart_order_lines.group_code = ?""", (group["group_code"],),
+            ).fetchall()
+            if all(target in ORDER_TRANSITIONS.get(row["status"], set()) for row in rows):
                 product_status = {"cancelled": "available", "complete": "sold"}.get(target)
-                if product_status:
-                    connection.execute(
-                        "UPDATE products SET status = ? WHERE id = ? AND status = 'reserved'",
-                        (product_status, current["product_id"]),
-                    )
+                for row in rows:
+                    connection.execute("UPDATE orders SET status = ? WHERE id = ?", (target, row["id"]))
+                    if product_status:
+                        connection.execute(
+                            "UPDATE products SET status = ? WHERE id = ? AND status = 'reserved'",
+                            (product_status, row["product_id"]),
+                        )
                 flash("Статус заказа обновлён.", "success")
             else:
                 flash("Этот заказ уже обработан. Проверьте текущий статус.", "error")
