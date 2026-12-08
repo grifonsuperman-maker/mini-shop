@@ -1,27 +1,27 @@
 {% extends "admin_base.html" %}
 {% from "_forms.html" import csrf with context %}
 {% block admin_content %}
-<div class="admin-heading"><div><h1>Оформление</h1><p class="muted">Название, логотип, фон и контактная ссылка витрины.</p></div></div>
+<div class="admin-heading"><div><h1>Оформлення</h1><p class="muted">Назва, логотип, фон і контактне посилання вітрини.</p></div></div>
 <form class="panel form-fields edit-form" method="post" enctype="multipart/form-data">
   {{ csrf() }}
-  <label>Название магазина <input name="title" required maxlength="40" value="{{ request.form.get('title', shop.title) }}"></label>
-  <label>Заголовок каталога <input name="headline" required maxlength="90" value="{{ request.form.get('headline', shop.headline) }}"></label>
-  <label>Описание каталога <textarea name="intro" rows="3" maxlength="240">{{ request.form.get('intro', shop.intro) }}</textarea></label>
+  <label>Назва магазину <input name="title" required maxlength="40" value="{{ request.form.get('title', shop.title) }}"></label>
+  <label>Заголовок каталогу <input name="headline" required maxlength="90" value="{{ request.form.get('headline', shop.headline) }}"></label>
+  <label>Опис каталогу <textarea name="intro" rows="3" maxlength="240">{{ request.form.get('intro', shop.intro) }}</textarea></label>
   <div class="form-pair">
-    <label>Название контактной ссылки <input name="contact_label" maxlength="28" placeholder="Написать в Telegram" value="{{ request.form.get('contact_label', shop.contact_label) }}"></label>
-    <label>Адрес ссылки <input type="url" name="contact_url" maxlength="2048" placeholder="https://…" value="{{ request.form.get('contact_url', shop.contact_url) }}"></label>
+    <label>Назва контактного посилання <input name="contact_label" maxlength="28" placeholder="Написати в Telegram" value="{{ request.form.get('contact_label', shop.contact_label) }}"></label>
+    <label>Адреса посилання <input type="url" name="contact_url" maxlength="2048" placeholder="https://…" value="{{ request.form.get('contact_url', shop.contact_url) }}"></label>
   </div>
   <fieldset>
-    <legend>Логотип и фон</legend>
-    <p class="field-hint">JPG, PNG или WebP до 8 МБ на файл.</p>
-    {% for key, label, current in [('logo', 'Логотип', shop.logo_id), ('background', 'Фон главной страницы', shop.background_id)] %}
+    <legend>Логотип і фон</legend>
+    <p class="field-hint">Файли JPG, PNG або WebP до 8 МБ кожен.</p>
+    {% for key, label, current in [('logo', 'Логотип', shop.logo_id), ('background', 'Фон головної сторінки', shop.background_id)] %}
       <label>{{ label }} <input type="file" name="{{ key }}" accept="image/jpeg,image/png,image/webp"></label>
       {% if current %}
         <img class="asset-preview" src="{{ url_for('media', media_id=current) }}" alt="{{ label }}">
-        <label class="check"><input type="checkbox" name="remove_{{ key }}" value="1"> Убрать текущее изображение</label>
+        <label class="check"><input type="checkbox" name="remove_{{ key }}" value="1"> Видалити поточне зображення</label>
       {% endif %}
     {% endfor %}
   </fieldset>
-  <button class="button primary" type="submit">Сохранить оформление</button>
+  <button class="button primary" type="submit">Зберегти оформлення</button>
 </form>
 {% endblock %}

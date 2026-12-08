@@ -61,8 +61,8 @@ class CartCheckoutTest(unittest.TestCase):
 
     def payload(self, client):
         return {
-            **form_fields(client.get("/cart/checkout")), "customer": "Тестовый покупатель",
-            "contact": self.delivery_phone, "note": "Тестовый комментарий",
+            **form_fields(client.get("/cart/checkout")), "customer": "Тестовий покупець",
+            "contact": self.delivery_phone, "note": "Тестовий коментар",
             "delivery_city": "Дніпро", "delivery_branch": "Відділення № 12", "payment_method": "full",
         }
 
@@ -75,11 +75,52 @@ class CartCheckoutTest(unittest.TestCase):
         fields = {**csrf(self.admin.get("/admin/orders")), "status": target}
         self.assertEqual(self.admin.post(f"/admin/orders/{order_id}/status", data=fields).status_code, 303)
 
+    def test_ukrainian_storefront_and_admin(self):
+        self.add(self.guest, 1)
+        for client, path, copy in [
+            (self.guest, "/", "Новинки"),
+            (self.guest, "/catalog?view=new", "Додати до кошика"),
+            (self.guest, "/product/2", "Закрити фото"),
+            (self.guest, "/cart", "Оформити замовлення"),
+            (self.guest, "/cart/checkout", "Доставка Новою поштою"),
+            (self.guest, "/order/2", "Як із вами зв’язатися?"),
+            (self.guest, "/admin/login", "Вхід до адмінпанелі"),
+            (self.admin, "/admin", "Додати в «Новинки»"),
+            (self.admin, "/admin/orders", "Заявок ще немає"),
+            (self.admin, "/admin/products/new?section=new", "Опублікувати"),
+            (self.admin, "/admin/appearance", "Зберегти оформлення"),
+        ]:
+            with self.subTest(path=path):
+                response = client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["Content-Language"], "uk")
+                self.assertIn('<html lang="uk">', html(response))
+                self.assertIn(copy, html(response))
+        missing = self.guest.get("/no-such-page")
+        self.assertEqual(missing.status_code, 404)
+        self.assertIn("Сторінку не знайдено", html(missing))
+        unsupported = self.guest.get("/cart/items/1")
+        self.assertEqual(unsupported.status_code, 405)
+        self.assertIn("POST", unsupported.headers["Allow"])
+        self.assertIn("Дія недоступна", html(unsupported))
+
+    def test_localizes_legacy_defaults_without_changing_custom_copy(self):
+        with sqlite3.connect(self.data_path / "shop.sqlite3") as connection:
+            connection.execute(
+                """UPDATE settings SET title = ?, headline = ?, intro = ? WHERE id = 1""",
+                ("Крамничка", "Найдите своё.", "Авторський опис магазину"),
+            )
+        page = html(self.admin.get("/admin/appearance"))
+        self.assertIn("Крамничка", page)
+        self.assertIn("Знайдіть своє.", page)
+        self.assertIn("Авторський опис магазину", page)
+        self.assertEqual(self.sql("SELECT headline FROM settings"), [("Найдите своё.",)])
+
     def test_cart_order_retries_as_one_and_cancel_restores_both(self):
         self.add(self.guest, 1, 2)
-        self.assertIn("товаров 2", html(self.guest.get("/catalog")))
-        self.assertIn("Оформить всю корзину", html(self.guest.get("/cart")))
-        self.assertIn("Итого: 579", html(self.guest.get("/cart/checkout")))
+        self.assertIn("кількість товарів: 2", html(self.guest.get("/catalog")))
+        self.assertIn("Оформити замовлення", html(self.guest.get("/cart")))
+        self.assertIn("Разом: 579", html(self.guest.get("/cart/checkout")))
         self.assertEqual(html(self.guest.get("/cart/checkout")).count('name="customer"'), 1)
         fields = self.payload(self.guest)
         for _ in range(2):
@@ -88,14 +129,14 @@ class CartCheckoutTest(unittest.TestCase):
             self.assertEqual(result.location, "/cart/received")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM cart_order_groups"), [(1,)])
         self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(2,)])
-        self.assertIn("Позиций: 2", html(self.guest.get("/cart/received")))
-        self.assertIn("Итого: 579", html(self.guest.get("/cart/received")))
+        self.assertIn("Позицій: 2", html(self.guest.get("/cart/received")))
+        self.assertIn("Разом: 579", html(self.guest.get("/cart/received")))
         self.assertNotIn(self.delivery_phone, html(self.guest.get("/cart/received")))
         self.assertNotIn("/product/1", html(self.other.get("/catalog")))
         self.assertNotIn("/product/2", html(self.other.get("/catalog?view=new")))
-        self.assertIn("Корзина пока пуста", html(self.guest.get("/cart")))
+        self.assertIn("Кошик поки порожній", html(self.guest.get("/cart")))
         page = html(self.admin.get("/admin/orders"))
-        self.assertEqual(page.count("Заказ из корзины"), 1)
+        self.assertEqual(page.count("Замовлення з кошика"), 1)
         self.assertEqual(page.count(self.delivery_phone), 1)
         self.assertIn("579", page)
         self.admin_status("cancelled", 2)
@@ -122,7 +163,7 @@ class CartCheckoutTest(unittest.TestCase):
         self.sql("UPDATE products SET price=22000 WHERE id=1")
         r = self.guest.post("/cart/checkout", data=fields)
         self.assertEqual(r.status_code, 409)
-        self.assertIn("Итого: 676", html(r))
+        self.assertIn("Разом: 676", html(r))
         self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(0,)])
         refreshed = form_fields(r)
         self.assertEqual(self.guest.post("/cart/checkout", data={**fields, **refreshed}).status_code, 303)
@@ -157,32 +198,32 @@ class CartCheckoutTest(unittest.TestCase):
     def test_nova_poshta_details_and_cash_on_delivery_split(self):
         self.add(self.guest, 1, 2)
         page = html(self.guest.get("/cart/checkout"))
-        self.assertIn("Оплатить полностью · 579 ₴", page)
-        self.assertIn("Предоплата 200 ₴. При получении за товары 379 ₴.", page)
+        self.assertIn("Оплатити повністю · 579 ₴", page)
+        self.assertIn("Передоплата: 200 ₴. До сплати за товари при отриманні: 379 ₴.", page)
         fields = {**self.payload(self.guest), "payment_method": "cod"}
         self.assertEqual(self.guest.post("/cart/checkout", data=fields).status_code, 303)
         self.assertEqual(self.guest.post("/cart/checkout", data={**fields, "payment_method": "full"}).status_code, 303)
         self.assertEqual(self.sql(
             "SELECT delivery_city, delivery_branch, payment_method, upfront_amount FROM cart_order_details",
         ), [("Дніпро", "Відділення № 12", "cod", 20000)])
-        self.assertIn("При получении за товары 379 ₴", html(self.guest.get("/cart/received")))
+        self.assertIn("До сплати за товари при отриманні: 379 ₴", html(self.guest.get("/cart/received")))
         admin = html(self.admin.get("/admin/orders"))
         self.assertIn("Дніпро · Відділення № 12", admin)
-        self.assertIn("Наложенный платёж", admin)
-        self.assertIn("Остаток при получении", admin)
+        self.assertIn("Післяплата", admin)
+        self.assertIn("Залишок до сплати при отриманні", admin)
 
     def test_small_order_requires_full_payment_and_valid_shipping_fields(self):
         self.add(self.guest, 1)
         page = html(self.guest.get("/cart/checkout"))
         self.assertNotIn('value="cod"', page)
-        self.assertIn("Оплатить полностью · 123 ₴", page)
+        self.assertIn("Оплатити повністю · 123 ₴", page)
         fields = self.payload(self.guest)
         for invalid in ({"payment_method": "cod"}, {"delivery_branch": ""}, {"contact": "@bad"}):
             self.assertEqual(self.guest.post("/cart/checkout", data={**fields, **invalid}).status_code, 400)
         self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(0,)])
         self.assertEqual(self.guest.post("/cart/checkout", data=fields).status_code, 303)
         self.assertEqual(self.sql("SELECT payment_method, upfront_amount FROM cart_order_details"), [("full", 12300)])
-        self.assertIn("К полной оплате 123 ₴", html(self.guest.get("/cart/received")))
+        self.assertIn("До повної сплати: 123 ₴", html(self.guest.get("/cart/received")))
 
     def test_failure_on_second_item_rolls_back_entire_transaction(self):
         self.add(self.guest, 1, 2)

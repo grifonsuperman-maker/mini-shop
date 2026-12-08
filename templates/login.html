@@ -1,16 +1,16 @@
 {% extends "admin_base.html" %}
 {% from "_forms.html" import csrf with context %}
-{% block title %}Вход в админку · {{ shop.title }}{% endblock %}
+{% block title %}Вхід до адмінпанелі · {{ shop.title }}{% endblock %}
 {% block admin_content %}
 <div class="login-width">
   <form method="post" class="panel form-fields">
-    <h1>Вход в админку</h1>
+    <h1>Вхід до адмінпанелі</h1>
     {{ csrf() }}
     {% if login_enabled %}
       <label>Пароль <input type="password" name="password" required maxlength="256" autocomplete="current-password"></label>
-      <button class="button primary" type="submit">Войти</button>
+      <button class="button primary" type="submit">Увійти</button>
     {% else %}
-      <p class="muted">Для входа задайте пароль администратора в настройках запуска.</p>
+      <p class="muted">Щоб увійти, задайте пароль адміністратора в налаштуваннях запуску.</p>
     {% endif %}
   </form>
 </div>

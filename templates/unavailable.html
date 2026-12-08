@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Товар недоступен · {{ shop.title }}{% endblock %}
+{% block title %}Товар недоступний · {{ shop.title }}{% endblock %}
 {% block content %}
 <section class="wrap center-page">
   <div class="panel center-panel">
-    <h1>Товар уже недоступен</h1>
-    <p>Посмотрите, какие товары остались в каталоге.</p>
-    <a class="button primary" href="{{ url_for('catalog') }}#catalog">Вернуться в каталог</a>
+    <h1>Товар уже недоступний</h1>
+    <p>Перегляньте, які товари є в каталозі.</p>
+    <a class="button primary" href="{{ url_for('catalog') }}#catalog">Повернутися до каталогу</a>
   </div>
 </section>
 {% endblock %}

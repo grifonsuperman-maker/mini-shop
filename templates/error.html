@@ -4,7 +4,7 @@
 <section class="wrap center-page">
   <div class="panel center-panel">
     <h1>{{ message }}</h1>
-    <a class="button primary" href="{{ url_for('admin') if is_admin else url_for('catalog') }}">{{ 'Открыть админку' if is_admin else 'Открыть каталог' }}</a>
+    <a class="button primary" href="{{ url_for('admin') if is_admin else url_for('catalog') }}">{{ 'Відкрити адмінпанель' if is_admin else 'Відкрити каталог' }}</a>
   </div>
 </section>
 {% endblock %}

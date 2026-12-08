@@ -1,10 +1,10 @@
 {% extends "purchase.html" %}
 {% from "_forms.html" import csrf, product_image with context %}
-{% block title %}Корзина · {{ shop.title }}{% endblock %}
+{% block title %}Кошик · {{ shop.title }}{% endblock %}
 {% block content %}
 <section class="wrap checkout cart">
-  <a class="back" href="{{ url_for('home') }}">← К разделам</a>
-  <h1>Корзина</h1>
+  <a class="back" href="{{ url_for('home') }}">← До розділів</a>
+  <h1>Кошик</h1>
   {% if products %}
     <div class="cart-items">
       {% for product in products %}
@@ -18,12 +18,12 @@
               <strong>{{ product.price | money }}</strong>
             </div>
           {% else %}
-            <p class="cart-item-unavailable muted">Товар больше недоступен.</p>
+            <p class="cart-item-unavailable muted">Товар більше недоступний.</p>
           {% endif %}
           <div class="row-actions">
             <form action="{{ url_for('change_cart', product_id=product.id) }}" method="post">
               {{ csrf() }}
-              <button class="button subtle compact" name="action" value="remove" type="submit">Убрать</button>
+              <button class="button subtle compact" name="action" value="remove" type="submit">Видалити</button>
             </form>
           </div>
         </article>
@@ -31,14 +31,14 @@
     </div>
     <div class="panel form-fields cart-summary">
       {% if products | selectattr('status', 'ne', 'available') | list %}
-        <p>Уберите недоступные товары, чтобы оформить заказ.</p>
+        <p>Видаліть недоступні товари, щоб оформити замовлення.</p>
       {% else %}
-        <p><strong>Итого: {{ total | money }}</strong></p>
-        <a class="button primary" href="{{ url_for('cart_checkout') }}">Оформить всю корзину</a>
+        <p><strong>Разом: {{ total | money }}</strong></p>
+        <a class="button primary" href="{{ url_for('cart_checkout') }}">Оформити замовлення</a>
       {% endif %}
     </div>
   {% else %}
-    <p class="panel">Корзина пока пуста.</p>
+    <p class="panel">Кошик поки порожній.</p>
   {% endif %}
 </section>
 <script src="{{ url_for('static', filename='refresh-cart.js') }}" defer></script>

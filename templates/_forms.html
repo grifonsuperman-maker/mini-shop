@@ -15,18 +15,18 @@
   {% else %}
     <span class="photo-placeholder">
       <span aria-hidden="true" class="brand-mark"></span>
-      {% if show_placeholder_text %}<span>Фото скоро появится</span>{% endif %}
+      {% if show_placeholder_text %}<span>Фото незабаром з’явиться</span>{% endif %}
     </span>
   {% endif %}
 {%- endmacro %}
 
 {% macro cart_action(product, in_cart, return_to, view=none, category=none) -%}
   {% if in_cart %}
-    <a class="button primary" href="{{ url_for('cart') }}">В корзине</a>
+    <a class="button primary" href="{{ url_for('cart') }}">У кошику</a>
   {% else %}
     <form method="post" action="{{ url_for('change_cart', product_id=product.id, return_to=return_to, view=view, category=category or none) }}">
       {{ csrf() }}
-      <button class="button primary" name="action" value="add" type="submit">Добавить в корзину</button>
+      <button class="button primary" name="action" value="add" type="submit">Додати до кошика</button>
     </form>
   {% endif %}
 {%- endmacro %}

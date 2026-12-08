@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% from "_forms.html" import csrf, messages with context %}
 {% block body_class %}admin-body{% endblock %}
-{% block title %}Админка · {{ shop.title }}{% endblock %}
+{% block title %}Адмінпанель · {{ shop.title }}{% endblock %}
 {% block header %}
 <header class="site-header">
   <div class="wrap header-inner">
-    <a class="brand" href="{{ url_for('admin') }}"><span class="brand-mark" aria-hidden="true"></span>{{ shop.title }} <span class="admin-label">Админка</span></a>
-    <a class="store-return" href="{{ url_for('home') }}">На витрину</a>
+    <a class="brand" href="{{ url_for('admin') }}"><span class="brand-mark" aria-hidden="true"></span>{{ shop.title }} <span class="admin-label">Адмінпанель</span></a>
+    <a class="store-return" href="{{ url_for('home') }}">На вітрину</a>
   </div>
 </header>
 {% endblock %}
 {% block content %}
 <div class="wrap admin-layout">
   {% if is_admin %}
-  <nav class="admin-nav" aria-label="Разделы админки">
-    <a href="{{ url_for('admin') }}"{% if request.endpoint in ['admin', 'edit_product'] %} aria-current="page"{% endif %}>Товары</a>
-    <a href="{{ url_for('admin_orders') }}"{% if request.endpoint == 'admin_orders' %} aria-current="page"{% endif %}>Заказы</a>
-    <a href="{{ url_for('appearance') }}"{% if request.endpoint == 'appearance' %} aria-current="page"{% endif %}>Оформление</a>
-    <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button type="submit">Выйти</button></form>
+  <nav class="admin-nav" aria-label="Розділи адмінпанелі">
+    <a href="{{ url_for('admin') }}"{% if request.endpoint in ['admin', 'edit_product'] %} aria-current="page"{% endif %}>Товари</a>
+    <a href="{{ url_for('admin_orders') }}"{% if request.endpoint == 'admin_orders' %} aria-current="page"{% endif %}>Замовлення</a>
+    <a href="{{ url_for('appearance') }}"{% if request.endpoint == 'appearance' %} aria-current="page"{% endif %}>Оформлення</a>
+    <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button type="submit">Вийти</button></form>
   </nav>
   {% endif %}
   {{ messages() }}

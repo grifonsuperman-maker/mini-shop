@@ -2,8 +2,8 @@
 {% from "_forms.html" import status_action, product_image with context %}
 {% block admin_content %}
 <div class="admin-add-products">
-  <a class="button primary" href="{{ url_for('edit_product', section='new') }}">Добавить New</a>
-  <a class="button primary" href="{{ url_for('edit_product', section='current') }}">Добавить Актуально</a>
+  <a class="button primary" href="{{ url_for('edit_product', section='new') }}">Додати в «Новинки»</a>
+  <a class="button primary" href="{{ url_for('edit_product', section='current') }}">Додати в «Актуально»</a>
 </div>
 {% if products %}
 <div class="admin-list">
@@ -16,11 +16,11 @@
     </div>
     <span class="status {{ product.status }}">{{ product_states[product.status] }}</span>
     <div class="row-actions">
-      <a class="button secondary compact" href="{{ url_for('edit_product', product_id=product.id) }}">Изменить</a>
+      <a class="button secondary compact" href="{{ url_for('edit_product', product_id=product.id) }}">Редагувати</a>
       {% if product.status == 'available' %}
-        {{ status_action('visibility', 'product_id', product.id, 'hidden', 'Скрыть', 'subtle') }}
+        {{ status_action('visibility', 'product_id', product.id, 'hidden', 'Приховати', 'subtle') }}
       {% elif product.status == 'hidden' %}
-        {{ status_action('visibility', 'product_id', product.id, 'available', 'Показать') }}
+        {{ status_action('visibility', 'product_id', product.id, 'available', 'Показати') }}
       {% endif %}
     </div>
   </article>

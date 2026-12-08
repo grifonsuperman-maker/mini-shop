@@ -5,13 +5,13 @@
 {% block header %}{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
-<a class="catalog-branding" href="{{ url_for('home') }}" aria-label="На главную">
+<a class="catalog-branding" href="{{ url_for('home') }}" aria-label="На головну">
   <img src="{{ url_for('static', filename='brand/miniseshka-catalog.webp') }}" alt="miniseshka" width="864" height="1536" fetchpriority="high">
 </a>
-<section id="catalog" class="wrap catalog product-grid" aria-label="{{ 'New' if view else 'Актуально' }}">
+<section id="catalog" class="wrap catalog product-grid" aria-label="{{ 'Новинки' if view else 'Актуально' }}">
   {% for product in products %}
     <article class="product-card" id="product-{{ product.id }}">
-      <a class="product-photo" href="{{ url_for('product_photo', product_id=product.id, view=view, category=category or none) }}" aria-label="Открыть фото: {{ product.name }}">
+      <a class="product-photo" href="{{ url_for('product_photo', product_id=product.id, view=view, category=category or none) }}" aria-label="Відкрити фото: {{ product.name }}">
         {{ product_image(product, show_placeholder_text=false) }}
       </a>
       <strong class="product-price">{{ product.price | money }}</strong>
@@ -20,7 +20,7 @@
   {% endfor %}
 </section>
 {% set cart_count = saved | length %}
-<a class="catalog-cart" href="{{ url_for('cart') }}" aria-label="Корзина{% if cart_count %}, товаров {{ cart_count }}{% endif %}">
+<a class="catalog-cart" href="{{ url_for('cart') }}" aria-label="Кошик{% if cart_count %}, кількість товарів: {{ cart_count }}{% endif %}">
   <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
     <path d="M2 3h3l2.6 11a2 2 0 0 0 1.9 1.5h8.1a2 2 0 0 0 1.9-1.4L22 7H6"/>
     <circle cx="10" cy="20" r="1.3"/>

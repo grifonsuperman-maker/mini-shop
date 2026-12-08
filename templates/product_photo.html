@@ -8,7 +8,7 @@
 <div class="product-view">
   <div class="product-view-image">
     {{ product_image(product, lazy=false, show_placeholder_text=false) }}
-    <a class="product-view-close" href="{{ url_for('catalog', view=view, category=category or none, _anchor='product-' ~ product.id) }}" aria-label="Закрыть фото">×</a>
+    <a class="product-view-close" href="{{ url_for('catalog', view=view, category=category or none, _anchor='product-' ~ product.id) }}" aria-label="Закрити фото">×</a>
   </div>
   <div class="product-view-bar">
     {% if product.description %}<p class="product-view-description prelines" tabindex="0">{{ product.description }}</p>{% endif %}

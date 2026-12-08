@@ -20,10 +20,10 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 ROOT = Path(__file__).resolve().parent
 PRODUCT_STATES = {
-    "available": "На витрине", "hidden": "Скрыт", "reserved": "Забронирован", "sold": "Продан",
+    "available": "На вітрині", "hidden": "Приховано", "reserved": "Заброньовано", "sold": "Продано",
 }
 ORDER_STATES = {
-    "new": "Новый", "confirmed": "Подтверждён", "complete": "Выполнен", "cancelled": "Отменён",
+    "new": "Нове", "confirmed": "Підтверджено", "complete": "Виконано", "cancelled": "Скасовано",
 }
 ORDER_TRANSITIONS = {
     "new": {"confirmed", "cancelled"},
@@ -31,12 +31,21 @@ ORDER_TRANSITIONS = {
 }
 LEGACY_NEW_PRODUCT_LIMIT = 8
 COD_ADVANCE = 20_000
-PRODUCT_SECTIONS = {"current": "Актуально", "new": "New"}
+PRODUCT_SECTIONS = {"current": "Актуально", "new": "Новинки"}
+# Translate only the old built-in defaults, never shop-owner copy.
+LEGACY_SETTINGS_COPY = {
+    "title": ("Мини-магазин", "miniseshka"),
+    "headline": ("Найдите своё.", "Знайдіть своє."),
+    "intro": (
+        "Выберите товар и оставьте заявку. Мы свяжемся с вами, чтобы уточнить оплату и доставку.",
+        "Виберіть товар і залиште заявку. Ми зв’яжемося з вами, щоб уточнити оплату й доставку.",
+    ),
+}
 DEMO_PRODUCTS = [
-    ("Керамическая кружка", "Посуда", "Керамическая кружка для утреннего кофе и чая.", 480, "mug"),
-    ("Ароматическая свеча", "Декор", "Свеча в лаконичной стеклянной банке.", 590, "candle"),
-    ("Напольный светильник", "Освещение", "Светильник с направленным светом для чтения.", 1490, "lamp"),
-    ("Кресло для отдыха", "Мебель", "Лёгкое кресло с деревянными подлокотниками.", 2890, "chair"),
+    ("Керамічна чашка", "Посуд", "Керамічна чашка для ранкової кави й чаю.", 480, "mug"),
+    ("Ароматична свічка", "Декор", "Свічка в лаконічній скляній банці.", 590, "candle"),
+    ("Підлоговий світильник", "Освітлення", "Світильник зі спрямованим світлом для читання.", 1490, "lamp"),
+    ("Крісло для відпочинку", "Меблі", "Легке крісло з дерев’яними підлокітниками.", 2890, "chair"),
 ]
 
 
@@ -95,8 +104,8 @@ def create_app(config=None):
                 if not connection.execute("SELECT 1 FROM products LIMIT 1").fetchone():
                     connection.execute(
                         "UPDATE settings SET title = ?, headline = ?, intro = ? WHERE id = 1",
-                        ("Лавка", "Вещи для уютного дома",
-                         "Посуда, мебель и детали, которые хочется оставить рядом."),
+                        ("Лавка", "Речі для затишної оселі",
+                         "Посуд, меблі й деталі, якими хочеться себе оточити."),
                     )
                     for name, category, description, price, image in DEMO_PRODUCTS:
                         connection.execute(
@@ -107,7 +116,10 @@ def create_app(config=None):
 
     def settings():
         if "settings" not in g:
-            g.settings = db().execute("SELECT * FROM settings WHERE id = 1").fetchone()
+            g.settings = dict(db().execute("SELECT * FROM settings WHERE id = 1").fetchone())
+            for field_name, (previous, localized) in LEGACY_SETTINGS_COPY.items():
+                if g.settings[field_name] == previous:
+                    g.settings[field_name] = localized
         return g.settings
 
     def admin_active():
@@ -141,6 +153,8 @@ def create_app(config=None):
 
     @app.after_request
     def headers(response):
+        if response.mimetype == "text/html":
+            response.headers["Content-Language"] = "uk"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' https:; style-src 'self'; "
             "script-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -326,13 +340,13 @@ def create_app(config=None):
             else:
                 products = cart_products(connection, key)
                 if not products or any(p["status"] != "available" for p in products):
-                    flash("Корзина изменилась. Проверьте наличие товаров перед отправкой.", "error")
+                    flash("Кошик змінився. Перевірте наявність товарів перед надсиланням заявки.", "error")
                     return render_cart_checkout(products, key, token, 409)
                 submitted = request.form.get("snapshot", "")
                 if not re.fullmatch(r"[0-9a-f]{64}", submitted) or not secrets.compare_digest(
                     checkout_snapshot(products, key), submitted,
                 ):
-                    flash("Состав корзины или цена изменились. Проверьте заказ и отправьте его снова.", "error")
+                    flash("Товари в кошику або ціна змінилися. Перевірте замовлення й надішліть його ще раз.", "error")
                     return render_cart_checkout(products, key, token, 409)
                 try:
                     customer = field("customer", 80, required=True)
@@ -341,13 +355,13 @@ def create_app(config=None):
                     delivery_branch = field("delivery_branch", 120, required=True)
                     note = field("note", 500)
                     if not re.fullmatch(r"\+?[0-9 ()-]+", contact) or not 7 <= sum(c.isdigit() for c in contact) <= 15:
-                        raise InputError("Укажите телефон получателя.")
+                        raise InputError("Вкажіть телефон отримувача.")
                     payment_method = request.form.get("payment_method")
                     if payment_method not in {"cod", "full"}:
-                        raise InputError("Выберите способ оплаты.")
+                        raise InputError("Виберіть спосіб оплати.")
                     total = sum(product["price"] for product in products)
                     if payment_method == "cod" and total <= COD_ADVANCE:
-                        raise InputError("Для этой суммы выберите полную оплату.")
+                        raise InputError("Для цієї суми виберіть повну оплату.")
                 except InputError as error:
                     flash(str(error), "error")
                     return render_cart_checkout(products, key, token, 400)
@@ -445,7 +459,7 @@ def create_app(config=None):
                 contact = field("contact", 100, required=True)
                 note = field("note", 500)
                 if len(contact) < 4:
-                    raise InputError("Укажите телефон или Telegram для связи.")
+                    raise InputError("Вкажіть телефон або ім’я користувача в Telegram для зв’язку.")
                 connection = db()
                 with connection.write():
                     previous = order_by_code(token)
@@ -454,7 +468,7 @@ def create_app(config=None):
                         if current["status"] != "available":
                             return render_template("unavailable.html"), 409
                         if current["price"] != product["price"] or str(current["price"]) != request.form.get("displayed_price"):
-                            flash("Цена изменилась. Проверьте сумму перед отправкой заявки.", "error")
+                            flash("Ціна змінилася. Перевірте суму перед надсиланням заявки.", "error")
                             return render_checkout(current, token, 409)
                         connection.execute("UPDATE products SET status = 'reserved' WHERE id = ?", (product_id,))
                         connection.execute(
@@ -491,7 +505,7 @@ def create_app(config=None):
                 connection.execute("DELETE FROM login_limits WHERE until <= ?", (now,))
                 limit = connection.execute("SELECT * FROM login_limits WHERE address = ?", (address,)).fetchone()
                 if limit and limit["attempts"] >= 8:
-                    flash("Слишком много попыток. Попробуйте через 15 минут.", "error")
+                    flash("Забагато спроб. Спробуйте через 15 хвилин.", "error")
                     return render_template("login.html", login_enabled=bool(admin_digest)), 429
                 if admin_digest and secrets.compare_digest(digest(request.form.get("password", "")), admin_digest):
                     connection.execute("DELETE FROM login_limits WHERE address = ?", (address,))
@@ -504,7 +518,7 @@ def create_app(config=None):
                        ON CONFLICT(address) DO UPDATE SET attempts = attempts + 1""",
                     (address, now + 900),
                 )
-            flash("Не удалось войти. Проверьте пароль.", "error")
+            flash("Не вдалося увійти. Перевірте пароль.", "error")
             return render_template("login.html", login_enabled=bool(admin_digest)), 401
         return render_template("login.html", login_enabled=bool(admin_digest))
 
@@ -538,7 +552,7 @@ def create_app(config=None):
                 price = parse_price(request.form.get("price", ""))
                 photo = read_image("photo")
                 if product is None and photo is None:
-                    raise InputError("Выберите фото товара.")
+                    raise InputError("Виберіть фото товару.")
                 connection = db()
                 with connection.write():
                     photo_id = save_image(connection, photo) if photo else None
@@ -562,7 +576,7 @@ def create_app(config=None):
                         connection.execute(
                             "INSERT INTO product_sections (product_id, section) VALUES (?, ?)", (added_id, section),
                         )
-                flash(f"Товар добавлен в «{section_label}»." if product is None else "Товар сохранён.", "success")
+                flash(f"Товар додано до розділу «{section_label}»." if product is None else "Товар збережено.", "success")
                 return redirect(url_for("admin"), code=303)
             except InputError as error:
                 flash(str(error), "error")
@@ -580,9 +594,9 @@ def create_app(config=None):
             current = product_by_id(product_id)
             if current["status"] in {"available", "hidden"}:
                 connection.execute("UPDATE products SET status = ? WHERE id = ?", (target, product_id))
-                flash("Витрина обновлена.", "success")
+                flash("Вітрину оновлено.", "success")
             else:
-                flash("Товар уже связан с заказом. Его статус меняется в разделе «Заказы».", "error")
+                flash("Товар уже є в замовленні. Його статус можна змінити в розділі «Замовлення».", "error")
         return redirect(url_for("admin"), code=303)
 
     @app.get("/admin/orders")
@@ -636,9 +650,9 @@ def create_app(config=None):
                             "UPDATE products SET status = ? WHERE id = ? AND status = 'reserved'",
                             (product_status, row["product_id"]),
                         )
-                flash("Статус заказа обновлён.", "success")
+                flash("Статус замовлення оновлено.", "success")
             else:
-                flash("Этот заказ уже обработан. Проверьте текущий статус.", "error")
+                flash("Це замовлення вже оброблено. Перевірте поточний статус.", "error")
         return redirect(url_for("admin_orders"), code=303)
 
     @app.route("/admin/appearance", methods=["GET", "POST"])
@@ -652,7 +666,7 @@ def create_app(config=None):
                 contact_label = field("contact_label", 28)
                 contact_url = https_url("contact_url")
                 if bool(contact_label) != bool(contact_url):
-                    raise InputError("Заполните и название, и адрес контактной ссылки.")
+                    raise InputError("Вкажіть назву й адресу контактного посилання.")
                 logo = read_image("logo", max_side=720)
                 background = read_image("background", max_side=2000)
                 connection = db()
@@ -662,7 +676,7 @@ def create_app(config=None):
                     for name, image in (("logo", logo), ("background", background)):
                         remove = request.form.get(f"remove_{name}") == "1"
                         if image and remove:
-                            raise InputError("Выберите загрузку или удаление для каждого изображения.")
+                            raise InputError("Для кожного зображення виберіть лише одну дію: завантажити або видалити.")
                         previous = old[f"{name}_id"]
                         images.append(save_image(connection, image) if image else None if remove else previous)
                     connection.execute(
@@ -674,7 +688,7 @@ def create_app(config=None):
                         previous = old[f"{name}_id"]
                         if previous != current:
                             remove_unused_media(connection, previous)
-                flash("Оформление сохранено.", "success")
+                flash("Оформлення збережено.", "success")
                 return redirect(url_for("appearance"), code=303)
             except InputError as error:
                 flash(str(error), "error")
@@ -683,16 +697,25 @@ def create_app(config=None):
 
     @app.errorhandler(400)
     @app.errorhandler(404)
+    @app.errorhandler(405)
     @app.errorhandler(409)
     @app.errorhandler(413)
     def error_page(error):
         messages = {
-            400: "Обновите страницу и попробуйте ещё раз.",
-            404: "Страница не найдена.",
-            409: "Не удалось обновить данные. Откройте страницу заново.",
-            413: "Файл слишком большой. Загрузите изображение до 8 МБ.",
+            400: "Оновіть сторінку й спробуйте ще раз.",
+            404: "Сторінку не знайдено.",
+            405: "Дія недоступна на цій сторінці.",
+            409: "Не вдалося оновити дані. Відкрийте сторінку ще раз.",
+            413: "Файл завеликий. Завантажте зображення розміром до 8 МБ.",
         }
-        return render_template("error.html", message=messages[error.code]), error.code
+        response = error.get_response()
+        response.set_data(render_template("error.html", message=messages[error.code]))
+        return response
+
+    @app.errorhandler(500)
+    def internal_error(_error):
+        # Render without the global context processor: the database might be down.
+        return app.jinja_env.get_template("server_error.html").render(), 500
 
     return app
 
@@ -708,7 +731,7 @@ def digest(value):
 def field(name, max_length, required=False):
     value = request.form.get(name, "").strip()
     if len(value) > max_length or (required and not value):
-        raise InputError("Проверьте обязательные поля и длину введённого текста.")
+        raise InputError("Перевірте, чи заповнені обов’язкові поля і чи текст не задовгий.")
     return value
 
 
@@ -726,17 +749,17 @@ def https_url(name):
             return value
     except ValueError:
         pass
-    raise InputError("Ссылка должна начинаться с https:// и содержать адрес сайта.")
+    raise InputError("Посилання має починатися з https:// і містити адресу сайту.")
 
 
 def parse_price(value):
     normalized = value.strip().replace(",", ".")
     if not re.fullmatch(r"[0-9]{1,7}(\.[0-9]{1,2})?", normalized):
-        raise InputError("Введите цену в гривнах, например 480 или 480,50.")
+        raise InputError("Введіть ціну в гривнях, наприклад 480 або 480,50.")
     whole, _, fraction = normalized.partition(".")
     cents = int(whole) * 100 + int(fraction.ljust(2, "0"))
     if cents <= 0:
-        raise InputError("Цена должна быть больше нуля.")
+        raise InputError("Ціна має бути більшою за нуль.")
     return cents
 
 
@@ -746,11 +769,11 @@ def read_image(name, max_side=1440):
         return None
     data = upload.stream.read(8 * 1024 * 1024 + 1)
     if len(data) > 8 * 1024 * 1024:
-        raise InputError("Изображение должно весить до 8 МБ.")
+        raise InputError("Розмір зображення має бути не більшим за 8 МБ.")
     try:
         with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as original:
             if original.width * original.height > 24_000_000:
-                raise InputError("Уменьшите разрешение изображения до 24 мегапикселей.")
+                raise InputError("Зменште роздільну здатність зображення до 24 мегапікселів.")
             image = ImageOps.exif_transpose(original)
             image.thumbnail((max_side, max_side))
             output = io.BytesIO()
@@ -759,7 +782,7 @@ def read_image(name, max_side=1440):
             )
             return output.getvalue()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
-        raise InputError("Загрузите корректное изображение JPG, PNG или WebP.") from error
+        raise InputError("Завантажте справний файл JPG, PNG або WebP.") from error
 
 
 def save_image(connection, image):

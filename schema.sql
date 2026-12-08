@@ -5,9 +5,9 @@ CREATE TABLE IF NOT EXISTS media (
 
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    title TEXT NOT NULL DEFAULT 'Мини-магазин',
-    headline TEXT NOT NULL DEFAULT 'Найдите своё.',
-    intro TEXT NOT NULL DEFAULT 'Выберите товар и оставьте заявку. Мы свяжемся с вами, чтобы уточнить оплату и доставку.',
+    title TEXT NOT NULL DEFAULT 'miniseshka',
+    headline TEXT NOT NULL DEFAULT 'Знайдіть своє.',
+    intro TEXT NOT NULL DEFAULT 'Виберіть товар і залиште заявку. Ми зв’яжемося з вами, щоб уточнити оплату й доставку.',
     contact_label TEXT NOT NULL DEFAULT '',
     contact_url TEXT NOT NULL DEFAULT '',
     logo_id TEXT REFERENCES media(id),
