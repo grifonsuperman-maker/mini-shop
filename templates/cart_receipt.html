@@ -1,0 +1,18 @@
+{% extends "purchase.html" %}
+{% block title %}Заявка принята · {{ shop.title }}{% endblock %}
+{% block content %}
+<section class="wrap center-page">
+  <div class="panel center-panel">
+    <span class="result-mark" aria-hidden="true">✓</span>
+    <h1>Заявка принята</h1>
+    <p>Заказ №{{ orders[0].id }} · Позиций: {{ orders | length }}</p>
+    <ul class="order-product-list">
+      {% for item in orders %}<li><span>{{ item.product_name }} · №{{ item.product_id }}</span>
+        <strong>{{ item.price | money }}</strong></li>{% endfor %}
+    </ul>
+    <p><strong>Итого: {{ total | money }}</strong></p>
+    <p class="muted">Мы свяжемся с вами по указанному контакту.</p>
+    <a class="button primary" href="{{ url_for('home') }}">Вернуться в магазин</a>
+  </div>
+</section>
+{% endblock %}

@@ -523,3 +523,10 @@ input::file-selector-button { border: 0; background: var(--wash); padding: 6px 9
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+.cart-summary { margin-top: 16px; }
+.order-product-list { display: grid; gap: 10px; padding: 0; margin: 8px 0; list-style: none; }
+.order-product-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.order-product-list strong { flex-shrink: 0; }
+.order-product-list .checkout-list-item { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; }
+.checkout-list-item .item-photo { display: block; width: 52px; height: 52px; }

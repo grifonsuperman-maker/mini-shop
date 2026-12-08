@@ -10,7 +10,7 @@
       {% for product in products %}
         <article class="panel cart-item">
           {% if product.status == 'available' %}
-            <a class="item-photo" href="{{ url_for('order', product_id=product.id) }}" aria-label="{{ product.name }}">
+            <a class="item-photo" href="{{ url_for('product_photo', product_id=product.id) }}" aria-label="{{ product.name }}">
               {{ product_image(product, show_placeholder_text=false) }}
             </a>
             <div class="cart-item-copy">
@@ -21,9 +21,6 @@
             <p class="cart-item-unavailable muted">Товар больше недоступен.</p>
           {% endif %}
           <div class="row-actions">
-            {% if product.status == 'available' %}
-              <a class="button primary compact" href="{{ url_for('order', product_id=product.id) }}">Оформить</a>
-            {% endif %}
             <form action="{{ url_for('change_cart', product_id=product.id) }}" method="post">
               {{ csrf() }}
               <button class="button subtle compact" name="action" value="remove" type="submit">Убрать</button>
@@ -31,6 +28,14 @@
           </div>
         </article>
       {% endfor %}
+    </div>
+    <div class="panel form-fields cart-summary">
+      {% if products | selectattr('status', 'ne', 'available') | list %}
+        <p>Уберите недоступные товары, чтобы оформить заказ.</p>
+      {% else %}
+        <p><strong>Итого: {{ total | money }}</strong></p>
+        <a class="button primary" href="{{ url_for('cart_checkout') }}">Оформить всю корзину</a>
+      {% endif %}
     </div>
   {% else %}
     <p class="panel">Корзина пока пуста.</p>

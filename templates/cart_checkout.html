@@ -1,0 +1,44 @@
+{% extends "purchase.html" %}
+{% from "_forms.html" import messages, csrf, product_image with context %}
+{% block title %}Оформление корзины · {{ shop.title }}{% endblock %}
+{% block content %}
+<div class="wrap checkout">
+  <a class="back" href="{{ url_for('cart') }}">← В корзину</a>
+  <h1>Оформление заказа</h1>
+  {{ messages() }}
+  {% if products %}
+  <div class="checkout-grid">
+    <section class="panel form-fields">
+      <h2>В заказе</h2>
+      <ul class="order-product-list">
+        {% for product in products %}
+        <li class="checkout-list-item">
+          <span class="item-photo">{{ product_image(product, false) }}</span>
+          <span>{{ product.name }} · №{{ product.id }}{% if product.status != 'available' %}<br>Недоступен{% endif %}</span>
+          <strong>{{ product.price | money }}</strong>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if ready %}<p><strong>Итого: {{ total | money }}</strong></p>{% endif %}
+    </section>
+    {% if ready %}
+    <form class="panel form-fields" method="post">
+      <h2>Как с вами связаться?</h2>
+      <p class="muted">Уточним оплату и доставку после заявки.</p>
+      {{ csrf() }}
+      <input type="hidden" name="order_token" value="{{ order_token }}">
+      <input type="hidden" name="snapshot" value="{{ snapshot }}">
+      <label>Имя <input name="customer" required maxlength="80" autocomplete="name" value="{{ request.form.get('customer', '') }}"></label>
+      <label>Телефон или Telegram <input name="contact" required minlength="4" maxlength="100" autocomplete="tel" value="{{ request.form.get('contact', '') }}"></label>
+      <label>Комментарий <span class="optional">необязательно</span>
+        <textarea name="note" rows="3" maxlength="500">{{ request.form.get('note', '') }}</textarea></label>
+      <button class="button primary" type="submit">Отправить заявку</button>
+    </form>
+    {% else %}
+    <div class="panel form-fields"><p>Уберите недоступные товары из корзины.</p>
+      <a class="button primary" href="{{ url_for('cart') }}">Вернуться в корзину</a></div>
+    {% endif %}
+  </div>
+  {% else %}<div class="panel">Корзина пока пуста.</div>{% endif %}
+</div>
+{% endblock %}
