@@ -11,6 +11,7 @@
   {% block header %}
   <header class="site-header">
     <div class="wrap header-inner">
+      {% block store_brand %}
       <a class="brand" href="{{ url_for('home') }}">
         {% if shop.logo_id %}
           <img class="brand-image" src="{{ url_for('media', media_id=shop.logo_id) }}" alt="">
@@ -19,6 +20,7 @@
         {% endif %}
         {{ shop.title }}
       </a>
+      {% endblock %}
       <nav aria-label="Магазин">
         <a href="{{ url_for('catalog') }}#catalog">Каталог</a>
         {% if shop.contact_url %}<a href="{{ shop.contact_url }}">{{ shop.contact_label }}</a>{% endif %}

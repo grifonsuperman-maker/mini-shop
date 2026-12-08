@@ -19,11 +19,13 @@
     </article>
   {% endfor %}
 </section>
-<a class="catalog-cart" href="{{ url_for('cart') }}" aria-label="Корзина">
+{% set cart_count = saved | length %}
+<a class="catalog-cart" href="{{ url_for('cart') }}" aria-label="Корзина{% if cart_count %}, товаров {{ cart_count }}{% endif %}">
   <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
     <path d="M2 3h3l2.6 11a2 2 0 0 0 1.9 1.5h8.1a2 2 0 0 0 1.9-1.4L22 7H6"/>
     <circle cx="10" cy="20" r="1.3"/>
     <circle cx="18" cy="20" r="1.3"/>
   </svg>
+  {% if cart_count %}<span class="catalog-cart-count" aria-hidden="true">{{ cart_count }}</span>{% endif %}
 </a>
 {% endblock %}
