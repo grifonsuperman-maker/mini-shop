@@ -23,14 +23,14 @@ body {
   margin: 0 auto 2.35rem;
   aspect-ratio: 1;
 }
-.seal::before,
-.seal::after {
+.seal-core::before,
+.seal-core::after {
   content: "";
   position: absolute;
   pointer-events: none;
   border-radius: 50%;
 }
-.seal::before {
+.seal-core::before {
   inset: 4%;
   border: 3px solid #f77aff;
   box-shadow:
@@ -41,11 +41,40 @@ body {
     inset 0 0 11px #f564ff;
   animation: neon 2.4s ease-in-out infinite;
 }
-.seal::after {
+.seal-core::after {
   z-index: 1;
   inset: 4.45%;
   border: 1.5px solid #ffd6ff;
   box-shadow: 0 0 4px #ffe0ff, 0 0 9px #fb6bff;
+}
+.seal-core {
+  position: relative;
+  z-index: 1;
+  animation: heartbeat 2.8s ease-in-out infinite;
+}
+.pulse-wave,
+.neon-orbit {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.pulse-wave {
+  inset: 4%;
+  border: 2px solid #ee5bff;
+  box-shadow: 0 0 10px #f55cff, 0 0 24px #a654fc, inset 0 0 8px #e958ff;
+  animation: ripple 2.8s cubic-bezier(.18, .55, .35, 1) infinite;
+}
+.pulse-wave-echo {
+  border-color: #c286ff;
+  animation-delay: -1.4s;
+}
+.neon-orbit {
+  inset: 1%;
+  z-index: 2;
+  background: conic-gradient(from 0deg, transparent 0deg 281deg, #aa45ff33 298deg, #eb6bff 332deg, #fff0ff 351deg, transparent 357deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  animation: orbit 4.6s linear infinite;
 }
 .seal img { display: block; width: 100%; height: auto; position: relative; filter: drop-shadow(0 1px 2px #180c0b); }
 .wordmark {
@@ -74,6 +103,20 @@ a:focus-visible { outline: 2px solid #f9ad83; outline-offset: 4px; }
   0%, 100% { opacity: .29; transform: scale(.992); }
   50% { opacity: 1; transform: scale(1.04); }
 }
+@keyframes heartbeat {
+  0%, 100% { transform: scale(1); }
+  42% { transform: scale(1.065); }
+  63% { transform: scale(1.015); }
+  76% { transform: scale(1.032); }
+}
+@keyframes ripple {
+  0% { opacity: 0; transform: scale(.98); }
+  12% { opacity: .88; }
+  100% { opacity: 0; transform: scale(1.38); }
+}
+@keyframes orbit { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
-  .seal::before { animation: none; opacity: .7; }
+  .seal-core { animation: none; }
+  .pulse-wave, .neon-orbit { display: none; animation: none; }
+  .seal-core::before { animation: none; opacity: .7; }
 }
