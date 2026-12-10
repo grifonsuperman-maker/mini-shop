@@ -15,6 +15,13 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
+-- A separate singleton keeps existing shop settings and orders intact.
+CREATE TABLE IF NOT EXISTS payment_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    cod_advance INTEGER NOT NULL CHECK (cod_advance > 0)
+);
+INSERT INTO payment_settings (id, cod_advance) VALUES (1, 20000) ON CONFLICT (id) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS products (
     id INTEGER /* identity */ PRIMARY KEY,
     name TEXT NOT NULL,

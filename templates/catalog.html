@@ -10,12 +10,18 @@
 </a>
 <section id="catalog" class="wrap catalog product-grid" aria-label="{{ 'New' if view else 'Актуально' }}">
   {% for product in products %}
-    <article class="product-card" id="product-{{ product.id }}">
-      <a class="product-photo" href="{{ url_for('product_photo', product_id=product.id, view=view, category=category or none) }}" aria-label="Відкрити фото: {{ product.name }}">
-        {{ product_image(product, show_placeholder_text=false) }}
-      </a>
-      <strong class="product-price">{{ product.price | money }}</strong>
-      <div class="product-cart-action">{{ cart_action(product, product.id in saved, 'catalog', view, category) }}</div>
+    <article class="product-card{% if product.status == 'reserved' %} is-reserved{% endif %}" id="product-{{ product.id }}">
+      {% if product.status == 'reserved' %}
+        <div class="product-photo">{{ product_image(product, show_placeholder_text=false) }}</div>
+        <strong class="product-price">{{ product.price | money }}</strong>
+        <p class="product-cart-action product-reservation">Заброньовано</p>
+      {% else %}
+        <a class="product-photo" href="{{ url_for('product_photo', product_id=product.id, view=view, category=category or none) }}" aria-label="Відкрити фото: {{ product.name }}">
+          {{ product_image(product, show_placeholder_text=false) }}
+        </a>
+        <strong class="product-price">{{ product.price | money }}</strong>
+        <div class="product-cart-action">{{ cart_action(product, product.id in saved, 'catalog', view, category) }}</div>
+      {% endif %}
     </article>
   {% endfor %}
 </section>

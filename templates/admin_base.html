@@ -16,6 +16,7 @@
   <nav class="admin-nav" aria-label="Розділи адмінпанелі">
     <a href="{{ url_for('admin') }}"{% if request.endpoint in ['admin', 'edit_product'] %} aria-current="page"{% endif %}>Товари</a>
     <a href="{{ url_for('admin_orders') }}"{% if request.endpoint == 'admin_orders' %} aria-current="page"{% endif %}>Замовлення</a>
+    <a href="{{ url_for('payment_settings') }}"{% if request.endpoint == 'payment_settings' %} aria-current="page"{% endif %}>Оплата</a>
     <a href="{{ url_for('appearance') }}"{% if request.endpoint == 'appearance' %} aria-current="page"{% endif %}>Оформлення</a>
     <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button type="submit">Вийти</button></form>
   </nav>

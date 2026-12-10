@@ -289,7 +289,20 @@ h3 { font-size: 1rem; line-height: 1.35; }
 .product-card :focus-visible { outline-offset: -4px; }
 .product-photo img, .checkout-photo img, .item-photo img, .preview-photo img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .product-photo img { transition: transform .24s ease; }
-.product-photo:hover img { transform: scale(1.04); }
+a.product-photo:hover img { transform: scale(1.04); }
+.is-reserved .product-photo img { opacity: .68; }
+.product-reservation {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 6px;
+  border-radius: 10px;
+  background: #eee6dc;
+  color: #503c31;
+  font-size: .84rem;
+  font-weight: 600;
+  text-align: center;
+}
 .product-price { padding: 8px 6px; text-align: center; font-size: 1rem; overflow-wrap: anywhere; }
 .product-cart-action { margin: auto 8px 8px; }
 .product-cart-action .button { width: 100%; min-height: 44px; padding: 6px; font-size: .84rem; }

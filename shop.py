@@ -30,7 +30,6 @@ ORDER_TRANSITIONS = {
     "confirmed": {"complete", "cancelled"},
 }
 LEGACY_NEW_PRODUCT_LIMIT = 8
-COD_ADVANCE = 20_000
 PRODUCT_SECTIONS = {"current": "Актуально", "new": "New"}
 # Translate only the old built-in defaults, never shop-owner copy.
 LEGACY_SETTINGS_COPY = {
@@ -212,17 +211,17 @@ def create_app(config=None):
     def catalog():
         view = "new" if request.args.get("view") == "new" else None
         category = request.args.get("category", "")
-        available = """SELECT products.*, product_sections.section FROM products
-                       LEFT JOIN product_sections ON product_sections.product_id = products.id
-                       WHERE products.status = 'available'"""
+        listed = """SELECT products.*, product_sections.section FROM products
+                    LEFT JOIN product_sections ON product_sections.product_id = products.id
+                    WHERE products.status IN ('available', 'reserved')"""
         if view == "new":
-            scope = f"""WITH available AS ({available}),
-                       recent_legacy AS (SELECT * FROM available WHERE section IS NULL
+            scope = f"""WITH listed AS ({listed}),
+                       recent_legacy AS (SELECT * FROM listed WHERE section IS NULL
                                         ORDER BY id DESC LIMIT {LEGACY_NEW_PRODUCT_LIMIT}),
-                       visible AS (SELECT * FROM available WHERE section = 'new'
+                       visible AS (SELECT * FROM listed WHERE section = 'new'
                                    UNION ALL SELECT * FROM recent_legacy)"""
         else:
-            scope = f"""WITH visible AS ({available}
+            scope = f"""WITH visible AS ({listed}
                                         AND (product_sections.section = 'current' OR product_sections.section IS NULL))"""
         query = scope + " SELECT * FROM visible"
         if category:
@@ -242,7 +241,7 @@ def create_app(config=None):
         image = db().execute(
             f"""SELECT {column} FROM media WHERE id = ? AND (
                    ? OR EXISTS (SELECT 1 FROM settings WHERE logo_id = ? OR background_id = ?)
-                   OR EXISTS (SELECT 1 FROM products WHERE photo_id = ? AND status = 'available')
+                   OR EXISTS (SELECT 1 FROM products WHERE photo_id = ? AND status IN ('available', 'reserved'))
                )""",
             (media_id, admin_active(), media_id, media_id, media_id),
         ).fetchone()
@@ -304,17 +303,20 @@ def create_app(config=None):
         products = cart_products(db(), cart_key())
         return render_template("cart.html", products=products, total=sum(p["price"] for p in products))
 
-    def checkout_snapshot(products, key):
+    def current_cod_advance(connection):
+        return connection.execute("SELECT cod_advance FROM payment_settings WHERE id = 1").fetchone()["cod_advance"]
+
+    def checkout_snapshot(products, key, cod_advance):
         items = ",".join(f"{product['id']}:{product['price']}" for product in products)
-        message = f"cart-checkout:{key}:{items}".encode("utf-8")
+        message = f"cart-checkout:{key}:{cod_advance}:{items}".encode("utf-8")
         return hmac.new(app.secret_key.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
-    def render_cart_checkout(products, key, token, status=200):
+    def render_cart_checkout(products, key, token, cod_advance, status=200):
         return render_template(
             "cart_checkout.html", products=products, order_token=token,
-            snapshot=checkout_snapshot(products, key), total=sum(p["price"] for p in products),
+            snapshot=checkout_snapshot(products, key, cod_advance), total=sum(p["price"] for p in products),
             ready=bool(products) and all(p["status"] == "available" for p in products),
-            cod_advance=COD_ADVANCE,
+            cod_advance=cod_advance,
         ), status
 
     @app.route("/cart/checkout", methods=["GET", "POST"])
@@ -325,7 +327,7 @@ def create_app(config=None):
             products = cart_products(connection, key)
             if not products:
                 return redirect(url_for("cart"))
-            return render_cart_checkout(products, key, secrets.token_urlsafe(18))
+            return render_cart_checkout(products, key, secrets.token_urlsafe(18), current_cod_advance(connection))
 
         token = request.form.get("order_token", "")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{24}", token):
@@ -339,15 +341,16 @@ def create_app(config=None):
                     abort(409)
             else:
                 products = cart_products(connection, key)
+                cod_advance = current_cod_advance(connection)
                 if not products or any(p["status"] != "available" for p in products):
                     flash("Кошик змінився. Перевірте наявність товарів перед надсиланням заявки.", "error")
-                    return render_cart_checkout(products, key, token, 409)
+                    return render_cart_checkout(products, key, token, cod_advance, 409)
                 submitted = request.form.get("snapshot", "")
                 if not re.fullmatch(r"[0-9a-f]{64}", submitted) or not secrets.compare_digest(
-                    checkout_snapshot(products, key), submitted,
+                    checkout_snapshot(products, key, cod_advance), submitted,
                 ):
-                    flash("Товари в кошику або ціна змінилися. Перевірте замовлення й надішліть його ще раз.", "error")
-                    return render_cart_checkout(products, key, token, 409)
+                    flash("Кошик, ціна або умови оплати змінилися. Перевірте замовлення й надішліть його ще раз.", "error")
+                    return render_cart_checkout(products, key, token, cod_advance, 409)
                 try:
                     customer = field("customer", 80, required=True)
                     contact = field("contact", 40, required=True)
@@ -360,14 +363,14 @@ def create_app(config=None):
                     if payment_method not in {"cod", "full"}:
                         raise InputError("Виберіть спосіб оплати.")
                     total = sum(product["price"] for product in products)
-                    if payment_method == "cod" and total <= COD_ADVANCE:
+                    if payment_method == "cod" and total <= cod_advance:
                         raise InputError("Для цієї суми виберіть повну оплату.")
                 except InputError as error:
                     flash(str(error), "error")
-                    return render_cart_checkout(products, key, token, 400)
+                    return render_cart_checkout(products, key, token, cod_advance, 400)
 
                 connection.execute("INSERT INTO cart_order_groups (code, cart_key) VALUES (?, ?)", (token, key))
-                upfront_amount = COD_ADVANCE if payment_method == "cod" else total
+                upfront_amount = cod_advance if payment_method == "cod" else total
                 connection.execute(
                     """INSERT INTO cart_order_details
                        (group_code, delivery_city, delivery_branch, payment_method, upfront_amount)
@@ -654,6 +657,23 @@ def create_app(config=None):
             else:
                 flash("Це замовлення вже оброблено. Перевірте поточний статус.", "error")
         return redirect(url_for("admin_orders"), code=303)
+
+    @app.route("/admin/payment", methods=["GET", "POST"])
+    @admin_only
+    def payment_settings():
+        connection = db()
+        advance = current_cod_advance(connection)
+        if request.method == "POST":
+            try:
+                new_advance = parse_price(request.form.get("cod_advance", ""))
+            except InputError:
+                flash("Введіть передоплату в гривнях, більшу за нуль, наприклад 200 або 200,50.", "error")
+                return render_template("admin_payment.html", advance=advance), 400
+            with connection.write():
+                connection.execute("UPDATE payment_settings SET cod_advance = ? WHERE id = 1", (new_advance,))
+            flash("Передоплату збережено.", "success")
+            return redirect(url_for("payment_settings"), code=303)
+        return render_template("admin_payment.html", advance=advance)
 
     @app.route("/admin/appearance", methods=["GET", "POST"])
     @admin_only

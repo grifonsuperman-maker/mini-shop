@@ -8,7 +8,8 @@
   {% if product and photo_for(product) %}
     <div class="preview-photo">{{ product_image(product, false) }}</div>
   {% endif %}
-  <label>Фото <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"{% if not product %} required{% endif %}></label>
+  <label>{{ "Замінити фото" if product else "Фото" }} <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"{% if not product %} required{% endif %}></label>
+  {% if product %}<p class="field-hint">Якщо не вибрати новий файл, поточне фото залишиться.</p>{% endif %}
   <label>Ціна, ₴ <input name="price" required inputmode="decimal" maxlength="10" value="{{ request.form.get('price', '%.2f' | format(product.price / 100) if product else '') }}"></label>
   <label>Опис <span class="optional">необов’язково</span>
     <textarea name="description" rows="3" maxlength="800">{{ request.form.get('description', product.description if product else '') }}</textarea>

@@ -1,0 +1,15 @@
+{% extends "admin_base.html" %}
+{% from "_forms.html" import csrf with context %}
+{% block admin_content %}
+<div class="admin-heading">
+  <div><h1>Оплата</h1><p class="muted">Передоплата для замовлень із післяплатою.</p></div>
+</div>
+<form class="panel form-fields edit-form" method="post">
+  {{ csrf() }}
+  <label>Передоплата, ₴
+    <input name="cod_advance" value="{{ request.form.get('cod_advance', '%d,%02d' | format(advance // 100, advance % 100)) }}" required inputmode="decimal" maxlength="10" aria-describedby="advance-hint">
+  </label>
+  <p class="field-hint" id="advance-hint">Сума за все замовлення. Якщо замовлення коштує не більше за цю суму, покупцеві доступна лише повна оплата. Збережені замовлення не зміняться.</p>
+  <button class="button primary" type="submit">Зберегти передоплату</button>
+</form>
+{% endblock %}

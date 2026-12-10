@@ -116,6 +116,72 @@ class CartCheckoutTest(unittest.TestCase):
         self.assertIn("Авторський опис магазину", page)
         self.assertEqual(self.sql("SELECT headline FROM settings"), [("Найдите своё.",)])
 
+    def test_admin_changes_advance_and_checkout_reconfirms(self):
+        self.add(self.guest, 1, 2)
+        self.assertIn("Передоплата: 200 ₴", html(self.guest.get("/cart/checkout")))
+        stale = {**self.payload(self.guest), "payment_method": "cod"}
+        settings = "/admin/payment"
+        opened = self.admin.get(settings)
+        self.assertIn('value="200,00"', html(opened))
+        fields = csrf(opened)
+        self.assertEqual(self.admin.post(settings, data={**fields, "cod_advance": "0"}).status_code, 400)
+        self.assertEqual(self.other.get(settings).status_code, 303)
+        foreign = csrf(self.other.get("/admin/login"))
+        self.assertEqual(self.other.post(settings, data={**foreign, "cod_advance": "300"}).status_code, 303)
+        self.assertEqual(self.sql("SELECT cod_advance FROM payment_settings"), [(20000,)])
+        self.assertEqual(self.admin.post(settings, data={**fields, "cod_advance": "250,50"}).status_code, 303)
+        self.assertIn('value="250,50"', html(self.admin.get(settings)))
+        rejected = self.guest.post("/cart/checkout", data=stale)
+        self.assertEqual(rejected.status_code, 409)
+        self.assertIn("Передоплата: 250,50 ₴", html(rejected))
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders"), [(0,)])
+        accepted = self.guest.post("/cart/checkout", data={**stale, **form_fields(rejected)})
+        self.assertEqual(accepted.status_code, 303)
+        self.assertEqual(self.sql("SELECT upfront_amount FROM cart_order_details"), [(25050,)])
+        self.assertEqual(self.admin.post(settings, data={**fields, "cod_advance": "300"}).status_code, 303)
+        self.assertIn("Передоплата: 250,50 ₴", html(self.guest.get("/cart/received")))
+        create_app(dict(self.app.config))
+        self.assertEqual(self.sql("SELECT cod_advance FROM payment_settings"), [(30000,)])
+
+    def test_reserved_catalog_card_has_photo_without_purchase_controls(self):
+        self.add(self.guest, 1)
+        self.assertEqual(self.guest.post("/cart/checkout", data=self.payload(self.guest)).status_code, 303)
+        page = html(self.other.get("/catalog"))
+        self.assertIn('id="product-1"', page)
+        self.assertIn("Заброньовано", page)
+        self.assertNotIn('href="/product/1"', page)
+        self.assertNotIn('action="/cart/items/1', page)
+        image_url = re.search(r'src="(/media/[^"]+)"', page)[1]
+        self.assertEqual(self.other.get(image_url).status_code, 200)
+        self.assertEqual(self.other.get("/product/1").status_code, 409)
+        self.assertEqual(self.other.post("/cart/items/1", data={
+            **csrf(self.other.get("/admin/login")), "action": "add",
+        }).status_code, 409)
+        [(order_id,)] = self.sql("SELECT id FROM orders")
+        self.admin_status("cancelled", order_id)
+        self.assertIn('/product/1', html(self.other.get("/catalog")))
+
+    def test_admin_replaces_photo_and_the_catalog_serves_the_new_image(self):
+        url = "/admin/products/1"
+        old = self.sql("SELECT photo_id FROM products WHERE id=1")[0][0]
+        form = self.admin.get(url)
+        self.assertIn("Замінити фото", html(form))
+        photo = BytesIO()
+        Image.new("RGB", (39, 31), "green").save(photo, "PNG")
+        photo.seek(0)
+        self.assertEqual(self.admin.post(url, data={
+            **csrf(form), "photo": (photo, "replacement.png"), "price": "123",
+        }).status_code, 303)
+        new = self.sql("SELECT photo_id FROM products WHERE id=1")[0][0]
+        self.assertNotEqual(old, new)
+        page = html(self.guest.get("/catalog"))
+        self.assertIn(f'/media/{new}', page)
+        self.assertNotIn(f'/media/{old}', page)
+        response = self.guest.get(f'/media/{new}')
+        self.assertEqual(response.status_code, 200)
+        with Image.open(BytesIO(response.data)) as replacement:
+            self.assertEqual(replacement.size, (39, 31))
+
     def test_cart_order_retries_as_one_and_cancel_restores_both(self):
         self.add(self.guest, 1, 2)
         self.assertIn("кількість товарів: 2", html(self.guest.get("/catalog")))
