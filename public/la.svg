@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600" viewBox="0 0 1000 1000" role="img" aria-label="Круглая монограмма L A">
+  <defs>
+    <radialGradient id="face" cx=".31" cy=".21" r=".89">
+      <stop offset="0" stop-color="#604238"/>
+      <stop offset=".57" stop-color="#382822"/>
+      <stop offset="1" stop-color="#251814"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2=".84" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#f5e5d2"/>
+      <stop offset=".55" stop-color="#efcfaa"/>
+      <stop offset="1" stop-color="#c08f66"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#ac7758"/>
+      <stop offset=".31" stop-color="#f6dfbd"/>
+      <stop offset=".69" stop-color="#b17c5b"/>
+      <stop offset="1" stop-color="#edc5a0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="500" cy="500" r="450" fill="url(#face)" stroke="url(#rim)" stroke-width="8"/>
+  <circle cx="500" cy="500" r="425" fill="none" stroke="#dfb893" stroke-opacity=".58" stroke-width="2"/>
+  <g fill="url(#gold)">
+    <!-- L: sculpted vertical and a tapered foot -->
+    <path d="M222 309H382v8c-45 5-53 11-53 42v279c0 24 8 28 34 28h17c55 0 78-22 104-77l8 2-19 89H222v-8c41-5 48-12 48-43V360c0-32-7-38-48-43z"/>
+    <!-- A: deliberate contrast and an open triangular counter -->
+    <path fill-rule="evenodd" d="M621 298h12l125 329c12 31 22 40 51 45v8H649v-8c39-5 48-16 37-45l-34-90H550l-32 87c-11 32 1 44 39 48v8h-91v-8c18-6 27-18 37-45zm-64 222h89l-44-119z"/>
+  </g>
+</svg>
