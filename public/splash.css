@@ -23,14 +23,29 @@ body {
   margin: 0 auto 2.35rem;
   aspect-ratio: 1;
 }
-.seal::before {
+.seal::before,
+.seal::after {
   content: "";
   position: absolute;
-  inset: 4.5%;
-  border: 2px solid #ffd5b6;
+  pointer-events: none;
   border-radius: 50%;
-  box-shadow: 0 0 8px #ffc69d, 0 0 25px #ff8268, 0 0 57px #fd634e9e, inset 0 0 18px #fb9772;
-  animation: neon 2.8s ease-in-out infinite alternate;
+}
+.seal::before {
+  inset: 4%;
+  border: 3px solid #f77aff;
+  box-shadow:
+    0 0 12px #ff55e7,
+    0 0 28px #ef31dd,
+    0 0 54px #ad47ff,
+    0 0 78px #a340f2a6,
+    inset 0 0 11px #f564ff;
+  animation: neon 2.4s ease-in-out infinite;
+}
+.seal::after {
+  z-index: 1;
+  inset: 4.45%;
+  border: 1.5px solid #ffd6ff;
+  box-shadow: 0 0 4px #ffe0ff, 0 0 9px #fb6bff;
 }
 .seal img { display: block; width: 100%; height: auto; position: relative; filter: drop-shadow(0 1px 2px #180c0b); }
 .wordmark {
@@ -56,9 +71,9 @@ a {
 a:hover { background: #3d241e; }
 a:focus-visible { outline: 2px solid #f9ad83; outline-offset: 4px; }
 @keyframes neon {
-  from { opacity: .38; transform: scale(.985); }
-  to { opacity: 1; transform: scale(1.035); }
+  0%, 100% { opacity: .29; transform: scale(.992); }
+  50% { opacity: 1; transform: scale(1.04); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .seal::before { animation: none; opacity: .76; }
+  .seal::before { animation: none; opacity: .7; }
 }
