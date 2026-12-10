@@ -18,6 +18,11 @@
     <a href="{{ url_for('admin_orders') }}"{% if request.endpoint == 'admin_orders' %} aria-current="page"{% endif %}>Замовлення</a>
     <a href="{{ url_for('payment_settings') }}"{% if request.endpoint == 'payment_settings' %} aria-current="page"{% endif %}>Оплата</a>
     <a href="{{ url_for('appearance') }}"{% if request.endpoint == 'appearance' %} aria-current="page"{% endif %}>Оформлення</a>
+    {% if is_owner %}
+      <a href="{{ url_for('manage_seller_access') }}"{% if request.endpoint == 'manage_seller_access' %} aria-current="page"{% endif %}>Доступ</a>
+    {% else %}
+      <a href="{{ url_for('change_seller_password') }}"{% if request.endpoint == 'change_seller_password' %} aria-current="page"{% endif %}>Пароль</a>
+    {% endif %}
     <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button type="submit">Вийти</button></form>
   </nav>
   {% endif %}

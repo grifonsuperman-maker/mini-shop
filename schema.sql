@@ -90,3 +90,12 @@ CREATE TABLE IF NOT EXISTS cart_order_details (
     payment_method TEXT NOT NULL CHECK (payment_method IN ('cod', 'full')),
     upfront_amount INTEGER NOT NULL CHECK (upfront_amount > 0)
 );
+
+-- One seller account; the owner's existing login remains independent.
+CREATE TABLE IF NOT EXISTS seller_access (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password_hash TEXT NOT NULL DEFAULT '',
+    invite_hash TEXT NOT NULL DEFAULT '',
+    invite_until BIGINT NOT NULL DEFAULT 0
+);
+INSERT INTO seller_access (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

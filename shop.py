@@ -17,6 +17,7 @@ from flask import (
 from database import Database
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
 
 ROOT = Path(__file__).resolve().parent
 PRODUCT_STATES = {
@@ -121,12 +122,45 @@ def create_app(config=None):
                     g.settings[field_name] = localized
         return g.settings
 
-    def admin_active():
+    def owner_active():
         return bool(
             admin_digest
             and session.get("admin_until", 0) > time.time()
             and secrets.compare_digest(session.get("admin", ""), admin_marker)
         )
+
+    def seller_access(connection):
+        return connection.execute("SELECT * FROM seller_access WHERE id = 1").fetchone()
+
+    def seller_marker(password_hash):
+        return hmac.new(
+            app.secret_key.encode("utf-8"), f"seller:{password_hash}".encode("utf-8"), hashlib.sha256,
+        ).hexdigest()
+
+    def seller_active():
+        marker = session.get("seller")
+        if not marker or session.get("admin_until", 0) <= time.time():
+            return False
+        stored = seller_access(db())["password_hash"]
+        return bool(stored and secrets.compare_digest(marker, seller_marker(stored)))
+
+    def admin_active():
+        return owner_active() or seller_active()
+
+    def start_admin_session(marker, *, seller=False):
+        session.clear()
+        session["seller" if seller else "admin"] = marker
+        session["admin_until"] = int(time.time()) + 8 * 60 * 60
+
+    def new_seller_password():
+        value = request.form.get("password", "")
+        if not 12 <= len(value) <= 128 or value.strip() != value:
+            raise InputError("Пароль має містити від 12 до 128 символів, без пробілів на початку чи в кінці.")
+        if value != request.form.get("password_confirm", ""):
+            raise InputError("Паролі не збігаються.")
+        if admin_digest and secrets.compare_digest(digest(value), admin_digest):
+            raise InputError("Виберіть інший пароль.")
+        return value
 
     def admin_only(view):
         @functools.wraps(view)
@@ -178,7 +212,7 @@ def create_app(config=None):
     def context():
         return {
             "shop": settings(), "csrf_token": csrf_token, "photo_for": photo_for,
-            "is_admin": admin_active(), "product_states": PRODUCT_STATES,
+            "is_admin": admin_active(), "is_owner": owner_active(), "product_states": PRODUCT_STATES,
             "order_states": ORDER_STATES, "demo": app.config["DEMO"],
         }
 
@@ -510,12 +544,17 @@ def create_app(config=None):
                 if limit and limit["attempts"] >= 8:
                     flash("Забагато спроб. Спробуйте через 15 хвилин.", "error")
                     return render_template("login.html", login_enabled=bool(admin_digest)), 429
-                if admin_digest and secrets.compare_digest(digest(request.form.get("password", "")), admin_digest):
-                    connection.execute("DELETE FROM login_limits WHERE address = ?", (address,))
-                    session.clear()
-                    session["admin"] = admin_marker
-                    session["admin_until"] = now + 8 * 60 * 60
-                    return redirect(url_for("admin"), code=303)
+                candidate = request.form.get("password", "")
+                if len(candidate) <= 256:
+                    if admin_digest and secrets.compare_digest(digest(candidate), admin_digest):
+                        connection.execute("DELETE FROM login_limits WHERE address = ?", (address,))
+                        start_admin_session(admin_marker)
+                        return redirect(url_for("admin"), code=303)
+                    stored = seller_access(connection)["password_hash"]
+                    if stored and check_password_hash(stored, candidate):
+                        connection.execute("DELETE FROM login_limits WHERE address = ?", (address,))
+                        start_admin_session(seller_marker(stored), seller=True)
+                        return redirect(url_for("admin"), code=303)
                 connection.execute(
                     """INSERT INTO login_limits (address, attempts, until) VALUES (?, 1, ?)
                        ON CONFLICT(address) DO UPDATE SET attempts = attempts + 1""",
@@ -524,6 +563,78 @@ def create_app(config=None):
             flash("Не вдалося увійти. Перевірте пароль.", "error")
             return render_template("login.html", login_enabled=bool(admin_digest)), 401
         return render_template("login.html", login_enabled=bool(admin_digest))
+
+    @app.route("/admin/access", methods=["GET", "POST"])
+    @admin_only
+    def manage_seller_access():
+        if not owner_active():
+            abort(403)
+        link = None
+        connection = db()
+        if request.method == "POST":
+            token = secrets.token_urlsafe(32)
+            with connection.write():
+                connection.execute(
+                    "UPDATE seller_access SET invite_hash = ?, invite_until = ? WHERE id = 1",
+                    (digest(token), int(time.time()) + 24 * 60 * 60),
+                )
+            link = url_for("seller_setup", _external=True, _anchor=token)
+        return render_template(
+            "seller_invite.html", link=link, active=bool(seller_access(connection)["password_hash"]),
+        )
+
+    @app.route("/admin/setup", methods=["GET", "POST"])
+    def seller_setup():
+        if request.method == "GET":
+            return render_template("seller_password.html", setup=True)
+        token = request.form.get("invite", "")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", token):
+            return render_template("seller_password.html", setup=True, invalid_invite=True), 400
+        connection = db()
+        with connection.write():
+            access = seller_access(connection)
+            if access["invite_until"] <= time.time() or not secrets.compare_digest(access["invite_hash"], digest(token)):
+                return render_template("seller_password.html", setup=True, invalid_invite=True), 400
+            try:
+                # The high-entropy, single-use invite is required. The PIN alone never signs in.
+                if request.form.get("pin") != "1111":
+                    raise InputError("Неправильний код першого входу.")
+                new_hash = generate_password_hash(new_seller_password())
+            except InputError as error:
+                flash(str(error), "error")
+                return render_template("seller_password.html", setup=True, invite=token), 400
+            connection.execute(
+                "UPDATE seller_access SET password_hash = ?, invite_hash = '', invite_until = 0 WHERE id = 1",
+                (new_hash,),
+            )
+        start_admin_session(seller_marker(new_hash), seller=True)
+        return redirect(url_for("admin"), code=303)
+
+    @app.route("/admin/password", methods=["GET", "POST"])
+    @admin_only
+    def change_seller_password():
+        if not seller_active():
+            abort(403)
+        if request.method == "POST":
+            connection = db()
+            try:
+                with connection.write():
+                    access = seller_access(connection)
+                    current = request.form.get("current_password", "")
+                    if len(current) > 128 or not check_password_hash(access["password_hash"], current):
+                        raise InputError("Поточний пароль неправильний.")
+                    new_hash = generate_password_hash(new_seller_password())
+                    connection.execute(
+                        "UPDATE seller_access SET password_hash = ?, invite_hash = '', invite_until = 0 WHERE id = 1",
+                        (new_hash,),
+                    )
+            except InputError as error:
+                flash(str(error), "error")
+                return render_template("seller_password.html", setup=False), 400
+            start_admin_session(seller_marker(new_hash), seller=True)
+            flash("Пароль змінено.", "success")
+            return redirect(url_for("admin"), code=303)
+        return render_template("seller_password.html", setup=False)
 
     @app.post("/admin/logout")
     @admin_only
@@ -716,6 +827,7 @@ def create_app(config=None):
         return render_template("appearance.html")
 
     @app.errorhandler(400)
+    @app.errorhandler(403)
     @app.errorhandler(404)
     @app.errorhandler(405)
     @app.errorhandler(409)
@@ -723,6 +835,7 @@ def create_app(config=None):
     def error_page(error):
         messages = {
             400: "Оновіть сторінку й спробуйте ще раз.",
+            403: "У вас немає доступу до цієї сторінки.",
             404: "Сторінку не знайдено.",
             405: "Дія недоступна на цій сторінці.",
             409: "Не вдалося оновити дані. Відкрийте сторінку ще раз.",
