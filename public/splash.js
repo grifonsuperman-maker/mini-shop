@@ -4,7 +4,31 @@
   const note = document.querySelector(".note");
   const destination = entry.href;
 
-  if (new URLSearchParams(window.location.search).get("preview") === "1") {
+  const params = new URLSearchParams(window.location.search);
+  const preview = params.get("preview") === "1";
+  const motionToggle = document.getElementById("motion-toggle");
+  const root = document.documentElement;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let explicitMotion = preview && params.get("motion") === "1" ? true : null;
+
+  function applyMotion() {
+    root.classList.toggle("motion-on", explicitMotion === true);
+    root.classList.toggle("motion-off", explicitMotion === false);
+    const playing = explicitMotion ?? !reduced.matches;
+    motionToggle.hidden = !(preview || reduced.matches || explicitMotion !== null);
+    motionToggle.textContent = playing ? "Призупинити пульсацію" : "Увімкнути пульсацію";
+  }
+
+  motionToggle.addEventListener("click", () => {
+    explicitMotion = !(explicitMotion ?? !reduced.matches);
+    applyMotion();
+  });
+  reduced.addEventListener?.("change", applyMotion);
+  applyMotion();
+
+  if (preview) {
+    status.textContent = "Неонова заставка";
+    note.textContent = "Перегляд анімації без автоматичного переходу.";
     return;
   }
 

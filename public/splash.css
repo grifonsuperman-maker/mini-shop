@@ -115,8 +115,27 @@ a:focus-visible { outline: 2px solid #f9ad83; outline-offset: 4px; }
   100% { opacity: 0; transform: scale(1.38); }
 }
 @keyframes orbit { to { transform: rotate(1turn); } }
+#motion-toggle:not([hidden]) {
+  display: block;
+  margin: .75rem auto 0;
+  min-height: 44px;
+  padding: .35rem .8rem;
+  color: #f8c3ff;
+  font: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+#motion-toggle:focus-visible { outline: 2px solid #f8c3ff; outline-offset: 2px; }
+html.motion-off .seal-core,
+html.motion-off .seal-core::before { animation: none; }
+html.motion-off .pulse-wave,
+html.motion-off .neon-orbit { display: none; animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .seal-core { animation: none; }
-  .pulse-wave, .neon-orbit { display: none; animation: none; }
-  .seal-core::before { animation: none; opacity: .7; }
+  html:not(.motion-on) .seal-core { animation: none; }
+  html:not(.motion-on) .pulse-wave,
+  html:not(.motion-on) .neon-orbit { display: none; animation: none; }
+  html:not(.motion-on) .seal-core::before { animation: none; opacity: .7; }
 }
