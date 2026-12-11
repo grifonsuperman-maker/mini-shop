@@ -7,12 +7,12 @@
     <label>Посилання на перший вхід
       <input type="text" readonly value="{{ link }}" autocomplete="off" spellcheck="false">
     </label>
-    <p class="field-hint">Скопіюйте посилання й передайте його лише продавчині разом із кодом 1111. Посилання діє 24 години та спрацює лише один раз.</p>
+    <p class="field-hint">Скопіюйте посилання й передайте його лише продавчині у приватному повідомленні. Посилання діє 24 години та спрацює лише один раз.</p>
   {% else %}
     <p class="muted">{% if active %}Доступ налаштовано. Нове запрошення можна створити, якщо продавчиня забула пароль.{% else %}Створіть посилання, за яким продавчиня зможе встановити свій пароль.{% endif %}</p>
     <form method="post">
       {{ csrf() }}
-      <button type="submit" class="button primary">Створити запрошення</button>
+      <button type="submit" class="button primary">Створити посилання</button>
     </form>
   {% endif %}
 </div>

@@ -576,7 +576,7 @@ def create_app(config=None):
             with connection.write():
                 connection.execute(
                     "UPDATE seller_access SET invite_hash = ?, invite_until = ? WHERE id = 1",
-                    (digest(token), int(time.time()) + 24 * 60 * 60),
+                    (seller_invite_digest(token), int(time.time()) + 24 * 60 * 60),
                 )
             link = url_for("seller_setup", _external=True, _anchor=token)
         return render_template(
@@ -593,12 +593,9 @@ def create_app(config=None):
         connection = db()
         with connection.write():
             access = seller_access(connection)
-            if access["invite_until"] <= time.time() or not secrets.compare_digest(access["invite_hash"], digest(token)):
+            if access["invite_until"] <= time.time() or not secrets.compare_digest(access["invite_hash"], seller_invite_digest(token)):
                 return render_template("seller_password.html", setup=True, invalid_invite=True), 400
             try:
-                # The high-entropy, single-use invite is required. The PIN alone never signs in.
-                if request.form.get("pin") != "1111":
-                    raise InputError("Неправильний код першого входу.")
                 new_hash = generate_password_hash(new_seller_password())
             except InputError as error:
                 flash(str(error), "error")
@@ -855,6 +852,11 @@ def create_app(config=None):
 
 class InputError(ValueError):
     pass
+
+
+def seller_invite_digest(token):
+    # Previous links required a PIN and must not be accepted without one.
+    return digest(f"seller-link-v2:{token}")
 
 
 def digest(value):

@@ -4,7 +4,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 
-from shop import create_app
+from shop import create_app, digest
 from test_cart_checkout import csrf, html
 
 
@@ -39,13 +39,13 @@ class SellerAccessTest(unittest.TestCase):
         return re.search(r'/admin/setup#([a-zA-Z0-9_-]{43})', setup)[1]
 
     @staticmethod
-    def setup(client, token, pin="1111", password=SELLER, confirmation=None):
+    def setup(client, token, password=SELLER, confirmation=None):
         return client.post("/admin/setup", data={
-            **csrf(client.get("/admin/setup")), "invite": token, "pin": pin,
+            **csrf(client.get("/admin/setup")), "invite": token,
             "password": password, "password_confirm": password if confirmation is None else confirmation,
         })
 
-    def test_pin_never_works_without_private_invitation(self):
+    def test_private_invitation_is_required(self):
         self.assertEqual(self.login(self.guest, "1111").status_code, 401)
         self.assertEqual(self.setup(self.guest, "A" * 43).status_code, 400)
         self.assertEqual(self.setup(self.guest, "").status_code, 400)
@@ -54,7 +54,7 @@ class SellerAccessTest(unittest.TestCase):
 
     def test_one_use_invite_role_and_independent_owner_login(self):
         token = self.invite()
-        self.assertEqual(self.setup(self.seller, token, pin="2222").status_code, 400)
+        self.assertNotIn('name="pin"', html(self.seller.get("/admin/setup")))
         self.assertEqual(self.setup(self.seller, token, password="1111").status_code, 400)
         self.assertEqual(self.setup(self.seller, token, password=OWNER).status_code, 400)
         self.assertEqual(self.setup(self.seller, token, confirmation="other").status_code, 400)
@@ -74,6 +74,13 @@ class SellerAccessTest(unittest.TestCase):
         self.assertTrue(password_hash.startswith("scrypt:"))
         self.assertNotIn(SELLER, password_hash)
         self.assertEqual((invite_hash, until), ("", 0))
+
+    def test_old_pin_link_cannot_set_password(self):
+        token = self.invite()
+        with sqlite3.connect(self.path / "shop.sqlite3") as connection:
+            connection.execute("UPDATE seller_access SET invite_hash = ?", (digest(token),))
+        self.assertEqual(self.setup(self.seller, token).status_code, 400)
+        self.assertEqual(self.setup(self.seller, self.invite()).status_code, 303)
 
     def test_expiration_and_replacement(self):
         first = self.invite()
