@@ -1,0 +1,24 @@
+{% extends "admin_base.html" %}
+{% from "_forms.html" import csrf with context %}
+{% block admin_content %}
+<div class="panel form-fields edit-form">
+  <h1>Сповіщення Telegram</h1>
+  <p>Бот надсилає номер і суму нової заявки. Контакти покупців та дані доставки залишаються в розділі «Замовлення».</p>
+  {% if not bot_configured %}
+    <p class="muted">Telegram ще не налаштовано. Попросіть адміністратора хостингу додати токен окремого бота в налаштування Render.</p>
+  {% else %}
+    <p class="muted">{{ 'Telegram підключено.' if telegram_connected else 'Telegram ще не підключено.' }}</p>
+    {% if pairing %}
+      <p>Відкрийте посилання в особистому Telegram одержувача й натисніть Start. Посилання діє 10 хвилин. Не публікуйте його.</p>
+      <a class="button" href="https://t.me/{{ pairing.username }}?start={{ pairing.code }}" target="_blank" rel="noopener noreferrer">Відкрити бота в Telegram</a>
+      <form method="post">{{ csrf() }}<button class="button primary" name="action" value="connect">Підтвердити підключення</button></form>
+    {% else %}
+      <form method="post">{{ csrf() }}<button class="button primary" name="action" value="start">{{ 'Змінити одержувача' if telegram_connected else 'Підключити Telegram' }}</button></form>
+    {% endif %}
+    {% if telegram_connected %}
+      <form method="post">{{ csrf() }}<button class="button" name="action" value="test">Надіслати тест</button></form>
+      <form method="post">{{ csrf() }}<button class="button" name="action" value="disconnect">Відключити Telegram</button></form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

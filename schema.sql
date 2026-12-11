@@ -96,3 +96,14 @@ CREATE TABLE IF NOT EXISTS owner_credentials (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     password_hash TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS telegram_destination (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    bot_id TEXT NOT NULL,
+    chat_id BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS telegram_order_status (
+    order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+    result TEXT NOT NULL CHECK (result IN ('sent', 'unknown'))
+);

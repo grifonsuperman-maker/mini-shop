@@ -23,6 +23,7 @@
         {% endfor %}
       </ul>
     {% endif %}
+    {% if order.telegram_result == "unknown" %}<p class="field-hint">Telegram: доставку не підтверджено.</p>{% endif %}
     <dl class="order-info">
       <div><dt>Покупець</dt><dd>{{ order.customer }}</dd></div>
       <div><dt>Контакт</dt><dd>{{ order.contact }}</dd></div>

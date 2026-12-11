@@ -17,6 +17,8 @@ from flask import (
 from database import Database
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.middleware.proxy_fix import ProxyFix
+
+import telegram_alerts
 from werkzeug.security import check_password_hash, generate_password_hash
 
 ROOT = Path(__file__).resolve().parent
@@ -57,6 +59,7 @@ def create_app(config=None):
         DATABASE_URL=os.getenv("DATABASE_URL", ""),
         SECRET_KEY=os.getenv("SESSION_SECRET") or (None if production else secrets.token_hex(32)),
         ADMIN_PASSWORD=os.getenv("ADMIN_PASSWORD", ""),
+        TELEGRAM_BOT_TOKEN=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         SESSION_COOKIE_SECURE=production,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
@@ -89,6 +92,42 @@ def create_app(config=None):
         if "database" not in g:
             g.database = Database(data_path / "shop.sqlite3", database_url)
         return g.database
+
+    telegram_token = app.config["TELEGRAM_BOT_TOKEN"]
+    telegram_bot_id = telegram_alerts.bot_id(telegram_token)
+
+    def telegram_destination(connection):
+        if not telegram_bot_id:
+            return None
+        row = connection.execute(
+            "SELECT chat_id FROM telegram_destination WHERE id = 1 AND bot_id = ?",
+            (telegram_bot_id,),
+        ).fetchone()
+        return row["chat_id"] if row else None
+
+    def notify_telegram_order(connection, order_id, total):
+        if not telegram_bot_id:
+            return
+        try:
+            chat_id = telegram_destination(connection)
+            if not chat_id:
+                return
+            try:
+                telegram_alerts.request_bot(telegram_token, "sendMessage", {
+                    "chat_id": chat_id,
+                    "text": f"Нова заявка №{order_id} · {money(total)}\nДеталі: «Замовлення» в адмінпанелі.",
+                })
+                status = "sent"
+            except telegram_alerts.TelegramUnavailable:
+                status = "unknown"
+            with connection.write():
+                connection.execute(
+                    "INSERT INTO telegram_order_status (order_id, result) VALUES (?, ?)",
+                    (order_id, status),
+                )
+        except Exception:
+            # An alarm must never change the result of an already committed checkout.
+            app.logger.warning("Could not record Telegram alert outcome")
 
     @app.teardown_appcontext
     def close_db(_error):
@@ -366,6 +405,7 @@ def create_app(config=None):
         token = request.form.get("order_token", "")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{24}", token):
             abort(400)
+        alert = None
         with connection.write():
             previous = connection.execute(
                 "SELECT cart_key FROM cart_order_groups WHERE code = ?", (token,),
@@ -411,6 +451,7 @@ def create_app(config=None):
                        VALUES (?, ?, ?, ?, ?)""",
                     (token, delivery_city, delivery_branch, payment_method, upfront_amount),
                 )
+                last_order_id = 0
                 for product in products:
                     connection.execute("UPDATE products SET status = 'reserved' WHERE id = ?", (product["id"],))
                     order = connection.execute(
@@ -419,10 +460,14 @@ def create_app(config=None):
                         (product["id"], product["name"], product["price"], customer, contact, note,
                          secrets.token_urlsafe(18)),
                     ).fetchone()
+                    last_order_id = max(last_order_id, order["id"])
                     connection.execute(
                         "INSERT INTO cart_order_lines (order_id, group_code) VALUES (?, ?)", (order["id"], token),
                     )
                 connection.execute("DELETE FROM cart_items WHERE cart_key = ?", (key,))
+                alert = (last_order_id, total)
+        if alert:
+            notify_telegram_order(connection, *alert)
         session["cart_receipt"] = token
         return redirect(url_for("cart_receipt"), code=303)
 
@@ -498,6 +543,7 @@ def create_app(config=None):
                 if len(contact) < 4:
                     raise InputError("Вкажіть телефон або ім’я користувача в Telegram для зв’язку.")
                 connection = db()
+                alert = None
                 with connection.write():
                     previous = order_by_code(token)
                     if previous is None:
@@ -508,14 +554,17 @@ def create_app(config=None):
                             flash("Ціна змінилася. Перевірте суму перед надсиланням заявки.", "error")
                             return render_checkout(current, token, 409)
                         connection.execute("UPDATE products SET status = 'reserved' WHERE id = ?", (product_id,))
-                        connection.execute(
+                        created = connection.execute(
                             """INSERT INTO orders (product_id, product_name, price, customer, contact, note, code)
-                               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                               VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""",
                             (product_id, current["name"], current["price"], customer, contact, note, token),
-                        )
+                        ).fetchone()
+                        alert = (created["id"], current["price"])
                         remove_cart_item(connection, product_id)
                     elif previous["product_id"] != product_id:
                         abort(409)
+                if alert:
+                    notify_telegram_order(connection, *alert)
                 session["receipt"] = token
                 return redirect(url_for("receipt"), code=303)
             except InputError as error:
@@ -668,14 +717,84 @@ def create_app(config=None):
                 flash("Товар уже є в замовленні. Його статус можна змінити в розділі «Замовлення».", "error")
         return redirect(url_for("admin"), code=303)
 
+    @app.route("/admin/telegram", methods=["GET", "POST"])
+    @admin_only
+    def admin_telegram():
+        connection = db()
+        pairing = session.get("telegram_pair")
+        now = int(time.time())
+        if pairing and (pairing["until"] <= now or pairing["bot_id"] != telegram_bot_id):
+            session.pop("telegram_pair")
+            pairing = None
+        if request.method == "POST":
+            action = request.form.get("action")
+            if not telegram_bot_id or action not in {"start", "connect", "test", "disconnect"}:
+                abort(400)
+            try:
+                if action == "start":
+                    bot = telegram_alerts.request_bot(telegram_token, "getMe")
+                    if not isinstance(bot, dict) or str(bot.get("id")) != telegram_bot_id:
+                        raise telegram_alerts.TelegramUnavailable
+                    username = bot.get("username") or ""
+                    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+                        raise telegram_alerts.TelegramUnavailable
+                    session["telegram_pair"] = {
+                        "code": secrets.token_urlsafe(24), "username": username,
+                        "bot_id": telegram_bot_id, "since": now, "until": now + 600,
+                    }
+                elif action == "connect":
+                    if not pairing:
+                        raise InputError("Створіть нове посилання для підключення.")
+                    updates = telegram_alerts.request_bot(telegram_token, "getUpdates", {
+                        "offset": -100, "limit": 100, "timeout": 0, "allowed_updates": ["message"],
+                    })
+                    chat_id = telegram_alerts.matching_chat(
+                        updates, f'/start {pairing["code"]}', pairing["since"] - 5,
+                    )
+                    if not chat_id:
+                        raise InputError("У Telegram натисніть Start за посиланням, а потім повторіть підтвердження.")
+                    with connection.write():
+                        if not admin_active(connection):
+                            return redirect(url_for("login"), code=303)
+                        connection.execute(
+                            """INSERT INTO telegram_destination (id, bot_id, chat_id) VALUES (1, ?, ?)
+                               ON CONFLICT (id) DO UPDATE SET bot_id = excluded.bot_id, chat_id = excluded.chat_id""",
+                            (telegram_bot_id, chat_id),
+                        )
+                    session.pop("telegram_pair", None)
+                    flash("Telegram підключено.", "success")
+                elif action == "test":
+                    chat_id = telegram_destination(connection)
+                    if not chat_id:
+                        raise InputError("Спочатку підключіть Telegram.")
+                    telegram_alerts.request_bot(telegram_token, "sendMessage", {
+                        "chat_id": chat_id, "text": "Тестове сповіщення магазину. Нової заявки немає.",
+                    })
+                    flash("Тестове повідомлення надіслано.", "success")
+                else:
+                    with connection.write():
+                        connection.execute("DELETE FROM telegram_destination WHERE id = 1")
+                    session.pop("telegram_pair", None)
+                    flash("Telegram відключено.", "success")
+            except telegram_alerts.TelegramUnavailable:
+                flash("Не вдалося зв’язатися з Telegram. Перевірте токен та використовуйте окремого бота без вебхука.", "error")
+            except InputError as error:
+                flash(str(error), "error")
+            return redirect(url_for("admin_telegram"), code=303)
+        return render_template(
+            "admin_telegram.html", bot_configured=bool(telegram_bot_id), pairing=pairing,
+            telegram_connected=bool(telegram_destination(connection)),
+        )
+
     @app.get("/admin/orders")
     @admin_only
     def admin_orders():
         rows = db().execute(
             """SELECT orders.*, cart_order_lines.group_code, cart_order_details.delivery_city,
                       cart_order_details.delivery_branch, cart_order_details.payment_method,
-                      cart_order_details.upfront_amount
+                      cart_order_details.upfront_amount, telegram_order_status.result AS telegram_result
                FROM orders
+               LEFT JOIN telegram_order_status ON telegram_order_status.order_id = orders.id
                LEFT JOIN cart_order_lines ON cart_order_lines.order_id = orders.id
                LEFT JOIN cart_order_details ON cart_order_details.group_code = cart_order_lines.group_code
                ORDER BY orders.id DESC"""
