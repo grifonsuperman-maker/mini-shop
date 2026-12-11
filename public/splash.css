@@ -118,27 +118,14 @@ h1 { margin: 0 0 .6rem; font-size: clamp(1.3rem, 5.5vw, 1.86rem); font-weight: 5
   100% { opacity: 0; transform: scale(1.38); }
 }
 @keyframes orbit { to { transform: rotate(1turn); } }
-#motion-toggle:not([hidden]) {
-  display: block;
-  margin: .75rem auto 0;
-  min-height: 44px;
-  padding: .35rem .8rem;
-  color: #f8c3ff;
-  font: inherit;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: .2em;
+/* Keep the glow pulsing even when the visitor asks for less movement. */
+@keyframes neon-soft {
+  0%, 100% { opacity: .48; }
+  50% { opacity: .92; }
 }
-#motion-toggle:focus-visible { outline: 2px solid #f8c3ff; outline-offset: 2px; }
-html.motion-off .seal-core,
-html.motion-off .seal-core::before { animation: none; }
-html.motion-off .pulse-wave,
-html.motion-off .neon-orbit { display: none; animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  html:not(.motion-on) .seal-core { animation: none; }
-  html:not(.motion-on) .pulse-wave,
-  html:not(.motion-on) .neon-orbit { display: none; animation: none; }
-  html:not(.motion-on) .seal-core::before { animation: none; opacity: .7; }
+  .seal-core { animation: none; }
+  .pulse-wave,
+  .neon-orbit { display: none; animation: none; }
+  .seal-core::before { animation: neon-soft 3.4s ease-in-out infinite; }
 }
