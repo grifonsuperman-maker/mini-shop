@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_forms.html" import csrf, messages with context %}
-{% block body_class %}admin-body{% endblock %}
+{% block body_class %}admin-body{% if not is_admin %} admin-guest{% endif %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='admin-theme.css', v=1) }}">{% endblock %}
 {% block title %}Адмінпанель · {{ shop.title }}{% endblock %}
 {% block header %}
 <header class="site-header">
@@ -11,6 +12,7 @@
 </header>
 {% endblock %}
 {% block content %}
+<div class="admin-la-backdrop" aria-hidden="true"></div>
 <div class="wrap admin-layout">
   {% if is_admin %}
   <nav class="admin-nav" aria-label="Розділи адмінпанелі">

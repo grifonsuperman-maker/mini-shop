@@ -1,0 +1,60 @@
+/* Admin only: reuse the LA seal from the storefront splash, without browser UI or preview text. */
+.admin-body {
+  min-height: 100vh;
+  min-height: 100svh;
+  background: radial-gradient(ellipse at 50% 0, #41271d 0%, #211411 38%, #150e0d 78%);
+}
+.admin-body .site-header {
+  background: #201512;
+  border-color: #644435;
+  color: #ffe9d7;
+}
+.admin-body .admin-label,
+.admin-body .store-return { color: #f3cbb2; }
+.admin-body .admin-label { border-color: #74523e; }
+.admin-body .store-return:hover,
+.admin-body .store-return:focus-visible { color: #fff3e8; }
+.admin-body .brand-mark { background: #975b41; }
+
+.admin-la-backdrop {
+  --seal-size: clamp(76px, 15vw, 120px);
+  height: calc(var(--seal-size) + 26px);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.admin-la-backdrop::before {
+  content: "";
+  width: var(--seal-size);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  outline: 1px solid #ffd1b3;
+  background: #36251e url("brand/admin-la.svg") center / 111% no-repeat;
+  box-shadow: 0 0 8px #ffbd99, 0 0 23px #ff9f7496, 0 0 55px #e47f534d;
+}
+.admin-body .admin-layout {
+  margin-bottom: clamp(18px, 4vw, 44px);
+  padding: clamp(16px, 3vw, 30px);
+  border-radius: 20px;
+  background: #faf1e7;
+  box-shadow: 0 10px 36px #0c060440;
+}
+.admin-guest .admin-la-backdrop {
+  --seal-size: clamp(120px, 41vw, 224px);
+  height: calc(var(--seal-size) + 54px);
+}
+.admin-guest .admin-la-backdrop::before {
+  box-shadow: 0 0 10px #ffbd99, 0 0 32px #ff9f74ad, 0 0 72px #e47f536b;
+}
+.admin-guest .admin-layout {
+  max-width: 500px;
+  padding-top: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.admin-guest .login-width { margin-block: 0 24px; }
+.admin-guest .panel {
+  background: #fff8f0;
+  border-color: #efc7ae;
+  box-shadow: 0 12px 36px #0c060466;
+}

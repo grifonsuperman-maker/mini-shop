@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#faf9f5">
   <title>{% block title %}{{ shop.title }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}{% if request.endpoint == 'home' %}?v=developer-cutout{% endif %}">
+  {% block extra_head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
   {% block header %}
