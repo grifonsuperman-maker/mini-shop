@@ -87,18 +87,21 @@ body {
 }
 h1 { margin: 0 0 .6rem; font-size: clamp(1.3rem, 5.5vw, 1.86rem); font-weight: 510; }
 .note { margin: 0 auto 1.55rem; max-width: 29ch; color: #dbc6ba; line-height: 1.55; }
-a {
+#retry-wake:not([hidden]) {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
   padding: .55rem 1.1rem;
   color: #fce0cf;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   border: 1px solid #a37864;
   border-radius: 999px;
   text-decoration: none;
 }
-a:hover { background: #3d241e; }
-a:focus-visible { outline: 2px solid #f9ad83; outline-offset: 4px; }
+#retry-wake:hover { background: #3d241e; }
+#retry-wake:focus-visible { outline: 2px solid #f9ad83; outline-offset: 4px; }
 @keyframes neon {
   0%, 100% { opacity: .29; transform: scale(.992); }
   50% { opacity: 1; transform: scale(1.04); }
