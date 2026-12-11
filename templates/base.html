@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#faf9f5">
   <title>{% block title %}{{ shop.title }}{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}{% if request.endpoint == 'home' %}?v=developer-cutout{% endif %}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
   {% block header %}
