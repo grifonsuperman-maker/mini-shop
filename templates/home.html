@@ -12,12 +12,17 @@
   {% if shop.logo_id %}
     <img class="entry-logo" src="{{ url_for('media', media_id=shop.logo_id) }}" alt="{{ shop.title }}">
   {% endif %}
-  <nav class="entry-actions" aria-label="Розділи магазину">
+  <nav class="entry-actions" aria-label="Навігація магазину">
     <a class="entry-button entry-current" href="{{ url_for('catalog') }}">
       <span>Актуально</span><span class="entry-arrow" aria-hidden="true"></span>
     </a>
     <a class="entry-button entry-new" href="{{ url_for('catalog', view='new') }}">
       <span lang="en">New</span><span class="entry-arrow" aria-hidden="true"></span>
+    </a>
+    <a class="entry-developer" href="https://t.me/Rammkw123" target="_blank"
+       rel="noopener noreferrer" aria-label="Розробник Neon Reaper у Telegram"
+       title="Розробник Neon Reaper у Telegram">
+      <img src="{{ url_for('static', filename='brand/neon-reaper-badge.webp') }}" alt="" width="34" height="34">
     </a>
   </nav>
 </section>
